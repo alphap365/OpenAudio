@@ -792,7 +792,6 @@ class OpenAudioApp(App):
         self.config["format"] = self.selected_format
         self.config["bitrate"] = self.selected_bitrate
         self.config["output_dir"] = out_val or str(get_default_music_dir())
-        self.config["sequential_naming"] = True
         self.config["embed_cover"] = self.embed_cover
         self.config["fetch_lyrics"] = self.fetch_lyrics
         self.config["save_lrc"] = self.save_lrc
@@ -841,6 +840,9 @@ class OpenAudioApp(App):
 
             total_tracks = len(playlist_info.tracks)
             folder_name = playlist_info.title if total_tracks > 1 else ""
+
+            if not playlist_info.tracks:
+                raise RuntimeError("No playable tracks were found for that link or search.")
 
             self.app.call_from_thread(self._on_metadata_resolved, playlist_info)
 

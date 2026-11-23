@@ -63,13 +63,14 @@ class MobileTUI:
                 file_str = Prompt.ask("\n[bold white]Enter text file path[/bold white]").strip()
                 if file_str:
                     batch_file = Path(file_str).expanduser()
-                    if not batch_file.exists():
+                    if not batch_file.is_file():
                         self.console.print(f"[bold white][ ERROR ] File not found: {batch_file}[/bold white]")
                         Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
                         continue
 
-                    with open(batch_file, "r", encoding="utf-8") as f:
-                        urls = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+                    with open(batch_file, "r", encoding="utf-8-sig", errors="replace") as f:
+                        lines = (line.strip() for line in f)
+                        urls = [line for line in lines if line and not line.startswith("#")]
 
                     if not urls:
                         self.console.print("[bold white][ ERROR ] No URLs found.[/bold white]")
@@ -142,7 +143,12 @@ class MobileTUI:
             elif c == "4":
                 new_dir = Prompt.ask("Path", default=str(cfg.get("output_dir", get_default_music_dir())))
                 p = Path(new_dir).expanduser()
-                p.mkdir(parents=True, exist_ok=True)
+                try:
+                    p.mkdir(parents=True, exist_ok=True)
+                except OSError as e:
+                    self.console.print(f"[bold white][ ERROR ] Cannot use {p}: {e}[/bold white]")
+                    Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
+                    continue
                 cfg["output_dir"] = str(p)
                 save_config(cfg)
             elif c == "5":

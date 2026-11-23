@@ -24,3 +24,15 @@ def test_download_options_build_mp3_quality_arguments(download_options):
         "-b:a",
         "192k",
     ]
+
+
+def test_download_options_use_default_bitrate_for_aliases(download_options):
+    download_options.format = "mp3"
+    download_options.bitrate = "best"
+
+    assert download_options.get_audio_quality_args() == [
+        "-c:a",
+        "libmp3lame",
+        "-b:a",
+        "320k",
+    ]

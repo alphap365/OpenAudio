@@ -66,7 +66,10 @@ class DownloadPipeline:
             duration = entry.get("duration", 0) or 0
             thumb = entry.get("thumbnail")
             vid = entry.get("id")
-            v_url = entry.get("url") or (f"https://www.youtube.com/watch?v={vid}" if vid else None)
+            raw_url = entry.get("url") or ""
+            if not raw_url.startswith("http") and vid:
+                raw_url = f"https://www.youtube.com/watch?v={vid}"
+            v_url = raw_url or (f"https://www.youtube.com/watch?v={vid}" if vid else None)
 
             artist = uploader
             song_title = title
@@ -138,6 +141,10 @@ class DownloadPipeline:
                 )
             return dest_path
 
+        # Remember whether a complete file was already on disk. When overwriting,
+        # a failed attempt must not delete the user's existing download.
+        preexisting_dest = dest_path.exists()
+
         if progress_callback:
             progress_callback(
                 DownloadProgress(
@@ -175,18 +182,17 @@ class DownloadPipeline:
                 )
                 if dest_path.exists() and dest_path.stat().st_size >= 100_000:
                     track.youtube_url = candidate_url
-                    if "v=" in candidate_url:
-                        track.youtube_id = candidate_url.split("v=")[1].split("&")[0]
+                    track.youtube_id = YouTubeExtractor.parse_video_id(candidate_url)
                     download_succeeded = True
                     break
             except Exception as e:
                 last_error = e
-                if dest_path.exists():
+                if not preexisting_dest and dest_path.exists():
                     dest_path.unlink(missing_ok=True)
                 continue
 
         if not download_succeeded or not dest_path.exists() or dest_path.stat().st_size < 100_000:
-            if dest_path.exists():
+            if not preexisting_dest and dest_path.exists():
                 dest_path.unlink(missing_ok=True)
             raise RuntimeError(f"Failed to download audio for '{track.title}': {last_error}")
 
@@ -207,7 +213,12 @@ class DownloadPipeline:
                 )
             )
 
-        AudioTagger.tag_file(dest_path, track, lyrics=plain_lyrics)
+        AudioTagger.tag_file(
+            dest_path,
+            track,
+            lyrics=plain_lyrics,
+            embed_cover=options.embed_cover,
+        )
 
         if progress_callback:
             progress_callback(

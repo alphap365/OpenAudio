@@ -32,3 +32,26 @@ def test_get_download_options_applies_overrides_and_clamps_concurrency(
     assert options.format == "flac"
     assert options.output_dir == tmp_path
     assert options.concurrent_downloads == 5
+
+
+def test_get_download_options_falls_back_for_invalid_values(monkeypatch):
+    monkeypatch.setattr(
+        config,
+        "load_config",
+        lambda: {
+            **config.DEFAULT_CONFIG,
+            "format": "ogg",
+            "rate_limit_delay": "not-a-number",
+            "max_retries": "many",
+            "concurrent_downloads": "nope",
+            "output_dir": None,
+        },
+    )
+
+    options = config.get_download_options()
+
+    assert options.format == "mp3"
+    assert options.rate_limit_delay == 1.2
+    assert options.max_retries == 3
+    assert options.concurrent_downloads == 3
+    assert options.output_dir == config.get_default_music_dir()

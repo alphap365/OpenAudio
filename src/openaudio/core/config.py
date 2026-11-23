@@ -9,6 +9,8 @@ from openaudio.utils.system import get_default_music_dir
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "openaudio"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
+SUPPORTED_FORMATS = ("mp3", "flac", "wav", "opus", "m4a")
+
 DEFAULT_CONFIG: Dict[str, Any] = {
     "format": "mp3",
     "bitrate": "320k",
@@ -26,6 +28,26 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "spotify_client_id": "",
     "spotify_client_secret": "",
 }
+
+def _coerce_int(value: Any, default: int, minimum: int | None = None, maximum: int | None = None) -> int:
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        result = default
+    if minimum is not None:
+        result = max(minimum, result)
+    if maximum is not None:
+        result = min(maximum, result)
+    return result
+
+def _coerce_float(value: Any, default: float, minimum: float | None = None) -> float:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        result = default
+    if minimum is not None:
+        result = max(minimum, result)
+    return result
 
 def load_config() -> Dict[str, Any]:
     if not CONFIG_FILE.exists():
@@ -48,33 +70,43 @@ def save_config(config: Dict[str, Any]) -> None:
             json.dump(config, f, indent=2)
     except Exception:
         local_cfg = Path.cwd() / "openaudio_config.json"
-        with open(local_cfg, "w", encoding="utf-8") as f:
-            json.dump(config, f, indent=2)
+        try:
+            with open(local_cfg, "w", encoding="utf-8") as f:
+                json.dump(config, f, indent=2)
+        except Exception:
+            # Settings persistence must never crash the downloader or the UI.
+            pass
 
 def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOptions:
     cfg = load_config()
     if overrides:
         cfg.update({k: v for k, v in overrides.items() if v is not None})
 
-    out_dir = Path(cfg.get("output_dir", str(get_default_music_dir()))).expanduser()
+    out_dir_raw = cfg.get("output_dir") or str(get_default_music_dir())
+    out_dir = Path(str(out_dir_raw)).expanduser()
 
-    try:
-        concurrent_val = max(1, min(5, int(cfg.get("concurrent_downloads", 3))))
-    except Exception:
-        concurrent_val = 3
+    fmt = str(cfg.get("format") or "mp3").lower().lstrip(".")
+    if fmt not in SUPPORTED_FORMATS:
+        fmt = "mp3"
+
+    template = cfg.get("naming_template")
+    if not isinstance(template, str) or not template.strip():
+        template = DEFAULT_CONFIG["naming_template"]
 
     return DownloadOptions(
-        format=cfg.get("format", "mp3"),
-        bitrate=cfg.get("bitrate", "320k"),
+        format=fmt,
+        bitrate=str(cfg.get("bitrate") or "320k"),
         output_dir=out_dir,
-        sequential_naming=cfg.get("sequential_naming", True),
-        naming_template=cfg.get("naming_template", "{index:03d} - {title} - {artist}"),
-        fetch_lyrics=cfg.get("fetch_lyrics", True),
-        save_lrc=cfg.get("save_lrc", False),
-        embed_cover=cfg.get("embed_cover", True),
-        overwrite=cfg.get("overwrite", False),
-        max_retries=cfg.get("max_retries", 3),
-        rate_limit_delay=float(cfg.get("rate_limit_delay", 1.2)),
-        mobile_mode=cfg.get("mobile_mode", False),
-        concurrent_downloads=concurrent_val,
+        sequential_naming=bool(cfg.get("sequential_naming", True)),
+        naming_template=template,
+        fetch_lyrics=bool(cfg.get("fetch_lyrics", True)),
+        save_lrc=bool(cfg.get("save_lrc", False)),
+        embed_cover=bool(cfg.get("embed_cover", True)),
+        overwrite=bool(cfg.get("overwrite", False)),
+        max_retries=_coerce_int(cfg.get("max_retries", 3), 3, minimum=0, maximum=10),
+        rate_limit_delay=_coerce_float(cfg.get("rate_limit_delay", 1.2), 1.2, minimum=0.0),
+        mobile_mode=bool(cfg.get("mobile_mode", False)),
+        concurrent_downloads=_coerce_int(
+            cfg.get("concurrent_downloads", 3), 3, minimum=1, maximum=5
+        ),
     )

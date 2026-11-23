@@ -107,7 +107,7 @@ def parse_args():
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        default=False,
+        default=None,
         help="Force overwrite existing downloaded files",
     )
     parser.add_argument(
@@ -164,7 +164,7 @@ def main():
         "fetch_lyrics": args.fetch_lyrics,
         "save_lrc": args.save_lrc,
         "overwrite": args.overwrite,
-        "mobile_mode": args.mobile or is_narrow_screen(),
+        "mobile_mode": True if (args.mobile or is_narrow_screen()) else None,
         "concurrent_downloads": args.concurrent_downloads,
     }
     options = get_download_options(overrides)
@@ -175,17 +175,20 @@ def main():
 
     if args.batch:
         bpath = Path(args.batch).expanduser()
-        if not bpath.exists():
+        if not bpath.is_file():
             ui = DownloadUI()
             ui.display_error_popup("Batch File Not Found", f"Cannot open {bpath}")
             sys.exit(1)
 
-        with open(bpath, "r", encoding="utf-8") as f:
-            urls = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+        with open(bpath, "r", encoding="utf-8-sig", errors="replace") as f:
+            lines = (line.strip() for line in f)
+            urls = [line for line in lines if line and not line.startswith("#")]
 
+        exit_code = 0
         for u in urls:
-            execute_download(u, options, is_batch=True, mobile=args.mobile)
-        sys.exit(0)
+            if execute_download(u, options, is_batch=True, mobile=args.mobile) != 0:
+                exit_code = 1
+        sys.exit(exit_code)
 
     if args.url_or_query:
         code = execute_download(args.url_or_query, options, mobile=args.mobile)

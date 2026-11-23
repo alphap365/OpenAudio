@@ -17,8 +17,17 @@ class YouTubeExtractor:
     def is_youtube_url(cls, url: str) -> bool:
         if not url:
             return False
-        clean = url.lower()
-        return any(d in clean for d in ("youtube.com", "youtu.be", "music.youtube.com"))
+        clean = url.strip().lower()
+        try:
+            host = urllib.parse.urlparse(
+                clean if "://" in clean else f"//{clean}"
+            ).hostname or ""
+        except ValueError:
+            return False
+        return (
+            host in ("youtube.com", "youtu.be", "youtube-nocookie.com")
+            or host.endswith((".youtube.com", ".youtu.be", ".youtube-nocookie.com"))
+        )
 
     @classmethod
     def parse_video_id(cls, url: str) -> Optional[str]:
@@ -182,18 +191,16 @@ class YouTubeExtractor:
         author = info.get("uploader") or info.get("channel") or "YouTube"
         cover_url = cls.get_best_thumbnail(info)
 
-        raw_entries = list(info.get("entries", []))
+        raw_entries = [
+            entry
+            for entry in (info.get("entries") or [])
+            if isinstance(entry, dict) and entry.get("id")
+        ]
         tracks: List[TrackMetadata] = []
         total = len(raw_entries)
 
         for idx, entry in enumerate(raw_entries, 1):
-            if not entry:
-                continue
-
             v_id = entry.get("id")
-            if not v_id:
-                continue
-
             v_url = f"https://www.youtube.com/watch?v={v_id}"
             v_title = entry.get("title") or f"Track {idx}"
             v_uploader = entry.get("uploader") or entry.get("channel") or author

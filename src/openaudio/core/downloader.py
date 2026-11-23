@@ -16,6 +16,13 @@ class AudioDownloader:
         ["web"],
     ]
 
+    MIN_VALID_FILE_SIZE = 100_000
+
+    @classmethod
+    def _reset_temp_dir(cls, temp_dir: Path) -> None:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        temp_dir.mkdir(parents=True, exist_ok=True)
+
     @classmethod
     def download_audio(
         cls,
@@ -31,7 +38,11 @@ class AudioDownloader:
         if not url_to_download:
             raise ValueError(f"No stream URL attached to track: {track.title}")
 
-        if dest_path.exists() and not options.overwrite and dest_path.stat().st_size > 100_000:
+        if (
+            dest_path.exists()
+            and not options.overwrite
+            and dest_path.stat().st_size > cls.MIN_VALID_FILE_SIZE
+        ):
             if progress_callback:
                 prog = DownloadProgress(
                     current_track_idx=track_index,
@@ -48,14 +59,25 @@ class AudioDownloader:
         temp_out_template = str(temp_dir / "%(id)s.%(ext)s")
 
         fmt = options.format.lower()
+        quality = str(options.bitrate or "").strip().lower()
+        if quality.endswith("k"):
+            quality = quality[:-1]
+
         if fmt == "mp3":
-            preferred_quality = options.bitrate.replace("k", "") if options.bitrate else "320"
+            # "best", "lossless" and other aliases are not numeric bitrates;
+            # fall back to the maximum CBR instead of letting yt-dlp drop -b:a.
+            preferred_quality = quality if quality.isdigit() else "320"
         elif fmt == "opus":
             preferred_quality = "160"
         elif fmt in ("flac", "wav"):
             preferred_quality = "0"
         else:
             preferred_quality = "256"
+
+        try:
+            retries = max(1, int(options.max_retries))
+        except (TypeError, ValueError):
+            retries = 3
 
         def yt_hook(d: dict):
             if not progress_callback:
@@ -94,72 +116,70 @@ class AudioDownloader:
 
         last_err = None
 
-        for profile_idx, client_profile in enumerate(cls.CLIENT_PROFILES, 1):
-            ydl_opts = {
-                "format": "bestaudio/best",
-                "outtmpl": temp_out_template,
-                "noplaylist": True,
-                "geo_bypass": True,
-                "extractor_args": {
-                    "youtube": {
-                        "player_client": client_profile,
-                    }
-                },
-                "postprocessors": [
-                    {
-                        "key": "FFmpegExtractAudio",
-                        "preferredcodec": fmt,
-                        "preferredquality": preferred_quality,
-                    }
-                ],
-                "postprocessor_args": {
-                    "ExtractAudio": ["-id3v2_version", "3", "-write_xing", "1", "-map_metadata", "-1"]
-                },
-                "quiet": True,
-                "no_warnings": True,
-                "progress_hooks": [yt_hook],
-                "retries": 3,
-                "fragment_retries": 3,
-                "socket_timeout": 25,
-            }
+        try:
+            for profile_idx, client_profile in enumerate(cls.CLIENT_PROFILES, 1):
 
-            try:
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    ydl.download([url_to_download])
+                cls._reset_temp_dir(temp_dir)
 
-                expected_files = list(temp_dir.glob(f"*.{fmt}"))
-                if not expected_files:
-                    expected_files = list(temp_dir.glob("*.*"))
-
-                if not expected_files:
-                    raise RuntimeError(f"FFmpeg produced no output audio file for '{track.title}'")
-
-                generated_file = expected_files[0]
-
-                if generated_file.stat().st_size < 100_000:
-                    raise RuntimeError(f"Downloaded audio file is too small ({generated_file.stat().st_size} bytes)")
-
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(generated_file), str(dest_path))
-
-                if options.rate_limit_delay > 0:
-                    delay = options.rate_limit_delay + random.uniform(0.1, 0.4)
-                    time.sleep(delay)
+                ydl_opts = {
+                    "format": "bestaudio/best",
+                    "outtmpl": temp_out_template,
+                    "noplaylist": True,
+                    "geo_bypass": True,
+                    "extractor_args": {
+                        "youtube": {
+                            "player_client": client_profile,
+                        }
+                    },
+                    "postprocessors": [
+                        {
+                            "key": "FFmpegExtractAudio",
+                            "preferredcodec": fmt,
+                            "preferredquality": preferred_quality,
+                        }
+                    ],
+                    "postprocessor_args": {
+                        "ExtractAudio": ["-id3v2_version", "3", "-write_xing", "1", "-map_metadata", "-1"]
+                    },
+                    "quiet": True,
+                    "no_warnings": True,
+                    "progress_hooks": [yt_hook],
+                    "retries": retries,
+                    "fragment_retries": retries,
+                    "socket_timeout": 25,
+                }
 
                 try:
-                    shutil.rmtree(str(temp_dir), ignore_errors=True)
-                except Exception:
-                    pass
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        ydl.download([url_to_download])
 
-                return dest_path
+                    expected_files = sorted(temp_dir.glob(f"*.{fmt}"))
+                    if not expected_files:
+                        raise RuntimeError(
+                            f"FFmpeg did not produce a .{fmt} audio file for '{track.title}'"
+                        )
 
-            except Exception as e:
-                last_err = e
-                time.sleep(0.5 * profile_idx)
+                    generated_file = max(expected_files, key=lambda p: p.stat().st_size)
 
-        try:
+                    if generated_file.stat().st_size < cls.MIN_VALID_FILE_SIZE:
+                        raise RuntimeError(
+                            f"Downloaded audio file is too small "
+                            f"({generated_file.stat().st_size} bytes)"
+                        )
+
+                    dest_path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(generated_file), str(dest_path))
+
+                    if options.rate_limit_delay and options.rate_limit_delay > 0:
+                        delay = options.rate_limit_delay + random.uniform(0.1, 0.4)
+                        time.sleep(delay)
+
+                    return dest_path
+
+                except Exception as e:
+                    last_err = e
+                    time.sleep(0.5 * profile_idx)
+        finally:
             shutil.rmtree(str(temp_dir), ignore_errors=True)
-        except Exception:
-            pass
 
         raise RuntimeError(f"Download failed for {url_to_download}: {last_err}")

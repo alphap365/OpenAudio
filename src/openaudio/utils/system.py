@@ -2,6 +2,7 @@ import os
 import platform
 import shutil
 import socket
+import urllib.request
 from pathlib import Path
 
 def is_termux() -> bool:
@@ -61,17 +62,19 @@ def get_default_music_dir() -> Path:
 
 def check_internet_connection(host: str = "1.1.1.1", port: int = 53, timeout: float = 3.0) -> bool:
     try:
-        socket.setdefaulttimeout(timeout)
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.connect((host, port))
-        s.close()
-        return True
+        # create_connection() applies the timeout to this socket only, unlike
+        # socket.setdefaulttimeout() which changes behavior for the whole process.
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
     except Exception:
 
         try:
-            import urllib.request
-            urllib.request.urlopen("https://www.google.com", timeout=timeout)
-            return True
+            request = urllib.request.Request(
+                "https://www.google.com",
+                headers={"User-Agent": "OpenAudio/1.0"},
+            )
+            with urllib.request.urlopen(request, timeout=timeout):
+                return True
         except Exception:
             return False
 

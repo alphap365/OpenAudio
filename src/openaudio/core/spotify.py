@@ -1,7 +1,7 @@
 import json
 import re
 import urllib.parse
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 import requests
 
 from openaudio.core.models import PlaylistInfo, TrackMetadata
@@ -12,7 +12,16 @@ class SpotifyExtractor:
 
     @classmethod
     def is_spotify_url(cls, url: str) -> bool:
-        return "spotify.com" in url or url.startswith("spotify:")
+        if not url:
+            return False
+        clean = url.strip().lower()
+        if clean.startswith("spotify:"):
+            return True
+        try:
+            host = urllib.parse.urlparse(clean if "://" in clean else f"//{clean}").hostname or ""
+        except ValueError:
+            return False
+        return host == "spotify.com" or host.endswith(".spotify.com")
 
     @classmethod
     def parse_spotify_link(cls, url: str) -> Tuple[Optional[str], Optional[str]]:
@@ -43,33 +52,55 @@ class SpotifyExtractor:
 
         return None, None
 
+    @staticmethod
+    def _duration_seconds(duration_ms: Any) -> float:
+        try:
+            return float(duration_ms or 0) / 1000.0
+        except (TypeError, ValueError):
+            return 0.0
+
     @classmethod
     def extract_cover_art(cls, entity: dict) -> Optional[str]:
         if not isinstance(entity, dict):
             return None
 
-        vis_images = entity.get("visualIdentity", {}).get("image", [])
+        visual_identity = entity.get("visualIdentity")
+        vis_images = (
+            visual_identity.get("image") if isinstance(visual_identity, dict) else None
+        )
         if isinstance(vis_images, list) and vis_images:
             sorted_imgs = sorted(
-                vis_images,
+                [img for img in vis_images if isinstance(img, dict)],
                 key=lambda x: x.get("maxHeight", 0) or x.get("maxWidth", 0) or x.get("height", 0) or 0,
                 reverse=True,
             )
-            return sorted_imgs[0].get("url")
+            if sorted_imgs:
+                return sorted_imgs[0].get("url")
 
-        cover_sources = entity.get("coverArt", {}).get("sources", [])
+        cover_art = entity.get("coverArt")
+        cover_sources = (
+            cover_art.get("sources") if isinstance(cover_art, dict) else None
+        )
         if isinstance(cover_sources, list) and cover_sources:
             sorted_sources = sorted(
-                cover_sources,
+                [src for src in cover_sources if isinstance(src, dict)],
                 key=lambda x: x.get("height", 0) or x.get("width", 0) or 0,
                 reverse=True,
             )
-            return sorted_sources[0].get("url")
+            if sorted_sources:
+                return sorted_sources[0].get("url")
 
-        imgs = entity.get("images", []) or entity.get("album", {}).get("images", [])
+        album = entity.get("album")
+        album_images = album.get("images") if isinstance(album, dict) else None
+        imgs = entity.get("images") or album_images or []
         if isinstance(imgs, list) and imgs:
-            sorted_imgs = sorted(imgs, key=lambda x: x.get("height", 0) or 0, reverse=True)
-            return sorted_imgs[0].get("url")
+            sorted_imgs = sorted(
+                [img for img in imgs if isinstance(img, dict)],
+                key=lambda x: x.get("height", 0) or 0,
+                reverse=True,
+            )
+            if sorted_imgs:
+                return sorted_imgs[0].get("url")
 
         return None
 
@@ -146,9 +177,11 @@ class SpotifyExtractor:
         if not artists:
             artists = ["Unknown Artist"]
 
-        album_name = entity.get("album", {}).get("name") or "Single"
-        duration_ms = entity.get("duration", 0) or 0
-        duration_sec = duration_ms / 1000.0 if duration_ms else 0.0
+        album_obj = entity.get("album")
+        album_name = (
+            album_obj.get("name") if isinstance(album_obj, dict) else None
+        ) or "Single"
+        duration_sec = cls._duration_seconds(entity.get("duration"))
 
         cover_url = cls.extract_cover_art(entity)
         release_date = entity.get("releaseDate", {})
@@ -247,24 +280,26 @@ class SpotifyExtractor:
     @classmethod
     def _parse_embed_playlist(cls, entity: dict, original_url: str, token: str = "", entity_id: str = "") -> PlaylistInfo:
         playlist_title = entity.get("name") or entity.get("title") or "Spotify Playlist"
-        author = entity.get("subtitle") or entity.get("owner", {}).get("name") or "Spotify"
+        owner = entity.get("owner")
+        owner_name = owner.get("name") if isinstance(owner, dict) else None
+        author = entity.get("subtitle") or owner_name or "Spotify"
         description = entity.get("description") or ""
 
         cover_url = cls.extract_cover_art(entity)
 
-        raw_tracks = list(entity.get("trackList", []))
+        raw_tracks = list(entity.get("trackList") or [])
         if token and entity_id and len(raw_tracks) >= 100:
             extra_tracks = cls._fetch_playlist_pathfinder(entity_id, token, offset=len(raw_tracks))
             raw_tracks.extend(extra_tracks)
 
+        items = [item for item in raw_tracks if isinstance(item, dict)]
         tracks: List[TrackMetadata] = []
-        total = len(raw_tracks)
-        for idx, item in enumerate(raw_tracks, 1):
+        total = len(items)
+        for idx, item in enumerate(items, 1):
             title = item.get("title") or item.get("name") or f"Track {idx}"
             subtitle = item.get("subtitle") or ""
             artists = [a.strip() for a in subtitle.split(",") if a.strip()] if subtitle else ["Unknown Artist"]
-            duration_ms = item.get("duration", 0) or 0
-            duration_sec = duration_ms / 1000.0 if duration_ms else 0.0
+            duration_sec = cls._duration_seconds(item.get("duration"))
 
             track_cover = item.get("cover") or cls.extract_cover_art(item) or cover_url
             track_id = item.get("uid") or item.get("id") or (item.get("uri", "").split(":")[-1] if item.get("uri") else "")
@@ -305,16 +340,16 @@ class SpotifyExtractor:
 
         cover_url = cls.extract_cover_art(entity)
 
-        raw_tracks = entity.get("trackList", [])
+        raw_tracks = entity.get("trackList") or []
+        items = [item for item in raw_tracks if isinstance(item, dict)]
         tracks: List[TrackMetadata] = []
 
-        total = len(raw_tracks)
-        for idx, item in enumerate(raw_tracks, 1):
+        total = len(items)
+        for idx, item in enumerate(items, 1):
             title = item.get("title") or item.get("name") or f"Track {idx}"
             subtitle = item.get("subtitle") or author
             artists = [a.strip() for a in subtitle.split(",") if a.strip()] if subtitle else [author]
-            duration_ms = item.get("duration", 0) or 0
-            duration_sec = duration_ms / 1000.0 if duration_ms else 0.0
+            duration_sec = cls._duration_seconds(item.get("duration"))
 
             track_cover = cls.extract_cover_art(item) or cover_url
             track_id = item.get("uid") or item.get("id") or (item.get("uri", "").split(":")[-1] if item.get("uri") else "")
@@ -349,15 +384,15 @@ class SpotifyExtractor:
     @classmethod
     def _parse_embed_artist(cls, entity: dict, artist_id: str, original_url: str) -> PlaylistInfo:
         artist_name = entity.get("name") or entity.get("title") or "Spotify Artist"
-        raw_tracks = entity.get("trackList", [])
+        raw_tracks = entity.get("trackList") or []
 
         tracks: List[TrackMetadata] = []
-        total = len(raw_tracks)
-        for idx, item in enumerate(raw_tracks, 1):
+        items = [item for item in raw_tracks if isinstance(item, dict)]
+        total = len(items)
+        for idx, item in enumerate(items, 1):
             title = item.get("title") or item.get("name") or f"Track {idx}"
             artists = [artist_name]
-            duration_ms = item.get("duration", 0) or 0
-            duration_sec = duration_ms / 1000.0 if duration_ms else 0.0
+            duration_sec = cls._duration_seconds(item.get("duration"))
 
             tracks.append(
                 TrackMetadata(
@@ -394,9 +429,18 @@ class SpotifyExtractor:
         title = data.get("title", "Unknown")
         thumbnail = data.get("thumbnail_url")
 
+        # oEmbed only exposes a name and thumbnail, so it can describe a single
+        # track but not the contents of a playlist, album, or artist page.
+        # Returning one fake track here would silently download the wrong song.
+        if entity_type != "track":
+            raise RuntimeError(
+                f"Could not resolve Spotify {entity_type} metadata for {original_url}. "
+                "Retry later, or set spotify_client_id and spotify_client_secret in the config."
+            )
+
         track = TrackMetadata(
             title=title,
-            artists=["Spotify Artist"],
+            artists=["Unknown Artist"],
             album="Spotify",
             cover_url=thumbnail,
             source_url=original_url,
@@ -423,13 +467,17 @@ class SpotifyExtractor:
 
         if entity_type == "track":
             t = sp.track(entity_id)
-            title = t.get("name")
-            artists = [a.get("name") for a in t.get("artists", [])]
-            album = t.get("album", {}).get("name", "Single")
+            title = t.get("name") or "Unknown Track"
+            artists = [
+                a.get("name") for a in t.get("artists", [])
+                if isinstance(a, dict) and a.get("name")
+            ]
+            album_obj = t.get("album") or {}
+            album = album_obj.get("name", "Single")
             duration_sec = (t.get("duration_ms", 0)) / 1000.0
-            images = t.get("album", {}).get("images", [])
+            images = album_obj.get("images", [])
             cover_url = images[0].get("url") if images else None
-            release_date = t.get("album", {}).get("release_date", "")
+            release_date = album_obj.get("release_date", "")
 
             track = TrackMetadata(
                 title=title,
@@ -447,8 +495,8 @@ class SpotifyExtractor:
 
         elif entity_type == "playlist":
             p = sp.playlist(entity_id)
-            title = p.get("name")
-            author = p.get("owner", {}).get("display_name", "Spotify")
+            title = p.get("name") or "Spotify Playlist"
+            author = (p.get("owner") or {}).get("display_name") or "Spotify"
             images = p.get("images", [])
             cover_url = images[0].get("url") if images else None
 
@@ -460,18 +508,27 @@ class SpotifyExtractor:
                 results = sp.next(results)
                 raw_items.extend(results.get("items", []))
 
-            total = len(raw_items)
-            for idx, item in enumerate(raw_items, 1):
-                t = item.get("track")
-                if not t:
+            playlist_tracks = []
+            for item in raw_items:
+                if not isinstance(item, dict):
                     continue
-                t_name = t.get("name", f"Track {idx}")
-                t_artists = [a.get("name") for a in t.get("artists", [])]
-                t_album = t.get("album", {}).get("name", title)
+                t = item.get("track")
+                if isinstance(t, dict):
+                    playlist_tracks.append(t)
+
+            total = len(playlist_tracks)
+            for idx, t in enumerate(playlist_tracks, 1):
+                t_name = t.get("name") or f"Track {idx}"
+                t_artists = [
+                    a.get("name") for a in t.get("artists", [])
+                    if isinstance(a, dict) and a.get("name")
+                ]
+                album_obj = t.get("album") or {}
+                t_album = album_obj.get("name") or title
                 t_dur = (t.get("duration_ms", 0)) / 1000.0
-                t_imgs = t.get("album", {}).get("images", [])
+                t_imgs = album_obj.get("images", [])
                 t_cover = t_imgs[0].get("url") if t_imgs else cover_url
-                t_rel = t.get("album", {}).get("release_date", "")
+                t_rel = album_obj.get("release_date", "")
 
                 tracks.append(
                     TrackMetadata(
@@ -494,8 +551,11 @@ class SpotifyExtractor:
 
         elif entity_type == "album":
             a = sp.album(entity_id)
-            title = a.get("name")
-            artists = [art.get("name") for art in a.get("artists", [])]
+            title = a.get("name") or "Spotify Album"
+            artists = [
+                art.get("name") for art in a.get("artists", [])
+                if isinstance(art, dict) and art.get("name")
+            ]
             author = artists[0] if artists else "Unknown"
             images = a.get("images", [])
             cover_url = images[0].get("url") if images else None
@@ -510,8 +570,13 @@ class SpotifyExtractor:
 
             total = len(raw_items)
             for idx, t in enumerate(raw_items, 1):
-                t_name = t.get("name", f"Track {idx}")
-                t_artists = [art.get("name") for art in t.get("artists", [])] or artists
+                if not isinstance(t, dict):
+                    continue
+                t_name = t.get("name") or f"Track {idx}"
+                t_artists = [
+                    a.get("name") for a in t.get("artists", [])
+                    if isinstance(a, dict) and a.get("name")
+                ] or artists
                 t_dur = (t.get("duration_ms", 0)) / 1000.0
 
                 tracks.append(
@@ -544,11 +609,15 @@ class SpotifyExtractor:
             tracks = []
             total = len(raw_tracks)
             for idx, t in enumerate(raw_tracks, 1):
-                t_name = t.get("name")
-                t_artists = [a.get("name") for a in t.get("artists", [])]
-                t_album = t.get("album", {}).get("name", "Top Tracks")
+                t_name = t.get("name") or f"Track {idx}"
+                t_artists = [
+                    a.get("name") for a in t.get("artists", [])
+                    if isinstance(a, dict) and a.get("name")
+                ]
+                album_obj = t.get("album") or {}
+                t_album = album_obj.get("name") or "Top Tracks"
                 t_dur = (t.get("duration_ms", 0)) / 1000.0
-                t_imgs = t.get("album", {}).get("images", [])
+                t_imgs = album_obj.get("images", [])
                 t_cover = t_imgs[0].get("url") if t_imgs else cover_url
 
                 tracks.append(

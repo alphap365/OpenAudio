@@ -29,12 +29,21 @@ class AudioTagger:
     USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 
     @classmethod
-    def tag_file(cls, file_path: Path, track: TrackMetadata, lyrics: Optional[str] = None) -> bool:
+    def tag_file(
+        cls,
+        file_path: Path,
+        track: TrackMetadata,
+        lyrics: Optional[str] = None,
+        embed_cover: bool = True,
+    ) -> bool:
         if not file_path.exists():
             return False
 
         ext = file_path.suffix.lower()
-        art_bytes, mime_type = cls._fetch_artwork(track.cover_url)
+        if embed_cover:
+            art_bytes, mime_type = cls._fetch_artwork(track.cover_url)
+        else:
+            art_bytes, mime_type = None, "image/jpeg"
 
         try:
             if ext == ".mp3":
@@ -50,6 +59,16 @@ class AudioTagger:
             return True
         except Exception:
             return False
+
+    @staticmethod
+    def _detect_image_mime(raw_bytes: bytes) -> str:
+        if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "image/png"
+        if raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+            return "image/webp"
+        if raw_bytes.startswith((b"GIF87a", b"GIF89a")):
+            return "image/gif"
+        return "image/jpeg"
 
     @classmethod
     def _fetch_artwork(cls, url: Optional[str]) -> tuple[Optional[bytes], str]:
@@ -71,6 +90,8 @@ class AudioTagger:
 
     @classmethod
     def _optimize_artwork(cls, raw_bytes: bytes) -> tuple[bytes, str]:
+        f_in_path: Optional[str] = None
+        f_out_path: Optional[str] = None
         try:
             with tempfile.NamedTemporaryFile(suffix=".img", delete=False) as f_in:
                 f_in.write(raw_bytes)
@@ -91,12 +112,14 @@ class AudioTagger:
             )
             with open(f_out_path, "rb") as f_out:
                 jpg_bytes = f_out.read()
-
-            Path(f_in_path).unlink(missing_ok=True)
-            Path(f_out_path).unlink(missing_ok=True)
             return jpg_bytes, "image/jpeg"
         except Exception:
-            return raw_bytes, "image/jpeg"
+
+            return raw_bytes, cls._detect_image_mime(raw_bytes)
+        finally:
+            for temp_path in (f_in_path, f_out_path):
+                if temp_path:
+                    Path(temp_path).unlink(missing_ok=True)
 
     @classmethod
     def _tag_mp3(cls, path: Path, track: TrackMetadata, art: Optional[bytes], mime: str, lyrics: Optional[str]):
@@ -135,7 +158,7 @@ class AudioTagger:
             tags.setall("USLT", [USLT(encoding=1, lang="eng", desc="", text=song_lyrics)])
 
         if art:
-            tags.setall("APIC", [APIC(encoding=1, mime="image/jpeg", type=3, desc="Cover", data=art)])
+            tags.setall("APIC", [APIC(encoding=1, mime=mime, type=3, desc="Cover", data=art)])
 
         tags.save(path, v2_version=3, v1=2)
 
@@ -162,7 +185,7 @@ class AudioTagger:
             pic = Picture()
             pic.data = art
             pic.type = 3
-            pic.mime = "image/jpeg"
+            pic.mime = mime
             pic.desc = "Cover"
             audio.clear_pictures()
             audio.add_picture(pic)
@@ -192,7 +215,7 @@ class AudioTagger:
             pic = Picture()
             pic.data = art
             pic.type = 3
-            pic.mime = "image/jpeg"
+            pic.mime = mime
             pic.desc = "Cover"
             encoded_pic = base64.b64encode(pic.write()).decode("ascii")
             audio["metadata_block_picture"] = [encoded_pic]
@@ -218,25 +241,39 @@ class AudioTagger:
             audio["\xa9lyr"] = [song_lyrics]
 
         if art:
-            audio["covr"] = [MP4Cover(art, imageformat=MP4Cover.FORMAT_JPEG)]
+            image_format = (
+                MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
+            )
+            audio["covr"] = [MP4Cover(art, imageformat=image_format)]
 
         audio.save()
 
     @classmethod
     def _tag_wav(cls, path: Path, track: TrackMetadata, art: Optional[bytes], mime: str, lyrics: Optional[str]):
-        try:
-            from mutagen.wave import WAVE
-            audio = WAVE(path)
-            if audio.tags is None:
-                audio.add_tags()
-            tags = audio.tags
-            assert tags is not None
-            tags.setall("TIT2", [TIT2(encoding=1, text=track.title)])
-            tags.setall("TPE1", [TPE1(encoding=1, text=track.artist_str)])
-            tags.setall("TALB", [TALB(encoding=1, text=track.album)])
+        from mutagen.wave import WAVE
+
+        audio = WAVE(path)
+        if audio.tags is None:
+            audio.add_tags()
+        tags = audio.tags
+        assert tags is not None
+        tags.setall("TIT2", [TIT2(encoding=1, text=track.title)])
+        tags.setall("TPE1", [TPE1(encoding=1, text=track.artist_str)])
+        tags.setall("TPE2", [TPE2(encoding=1, text=track.album_artist or track.primary_artist)])
+        tags.setall("TALB", [TALB(encoding=1, text=track.album)])
+
+        if track.total_tracks > 1:
+            tags.setall("TRCK", [TRCK(encoding=1, text=f"{track.track_number}/{track.total_tracks}")])
+        else:
             tags.setall("TRCK", [TRCK(encoding=1, text=str(track.track_number))])
-            if art:
-                tags.setall("APIC", [APIC(encoding=1, mime="image/jpeg", type=3, desc="Cover", data=art)])
-            audio.save()
-        except Exception:
-            pass
+
+        if track.release_year:
+            tags.setall("TDRC", [TDRC(encoding=1, text=str(track.release_year))])
+
+        song_lyrics = lyrics or track.lyrics
+        if song_lyrics:
+            tags.setall("USLT", [USLT(encoding=1, lang="eng", desc="", text=song_lyrics)])
+
+        if art:
+            tags.setall("APIC", [APIC(encoding=1, mime=mime, type=3, desc="Cover", data=art)])
+        audio.save()

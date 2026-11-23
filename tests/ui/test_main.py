@@ -21,3 +21,14 @@ def test_parse_args_reads_search_format_and_bitrate(monkeypatch):
     assert args.search == "Artist Song"
     assert args.format == "flac"
     assert args.bitrate == "192k"
+
+
+def test_parse_args_leaves_unspecified_overrides_unset(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["openaudio", "Artist Song"])
+
+    args = parse_args()
+
+    assert args.overwrite is None
+    assert args.fetch_lyrics is None
+    assert args.save_lrc is None
+    assert args.output_dir is None

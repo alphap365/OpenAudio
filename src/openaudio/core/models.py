@@ -81,20 +81,27 @@ class DownloadOptions:
     concurrent_downloads: int = 3
     quiet: bool = False
 
+    @staticmethod
+    def _normalized_bitrate(value: str, default: str) -> str:
+        text = str(value or "").strip().lower()
+        if text.endswith("k"):
+            text = text[:-1]
+        return f"{text}k" if text.isdigit() else default
+
     def get_audio_quality_args(self) -> List[str]:
         fmt = self.format.lower()
         if fmt == "mp3":
-            br = self.bitrate if self.bitrate.endswith("k") else f"{self.bitrate}k"
+            br = self._normalized_bitrate(self.bitrate, "320k")
             return ["-c:a", "libmp3lame", "-b:a", br]
         elif fmt == "flac":
             return ["-c:a", "flac", "-compression_level", "8"]
         elif fmt == "wav":
             return ["-c:a", "pcm_s16le"]
         elif fmt == "opus":
-            br = self.bitrate if self.bitrate.endswith("k") else "160k"
+            br = self._normalized_bitrate(self.bitrate, "160k")
             return ["-c:a", "libopus", "-b:a", br, "-vbr", "on"]
         elif fmt == "m4a":
-            br = self.bitrate if self.bitrate.endswith("k") else "256k"
+            br = self._normalized_bitrate(self.bitrate, "256k")
             return ["-c:a", "aac", "-b:a", br]
         return ["-c:a", "libmp3lame", "-b:a", "320k"]
 

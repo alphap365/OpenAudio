@@ -1,0 +1,83 @@
+from pathlib import Path
+
+import pytest
+
+from openaudio.core import downloader
+from openaudio.core.models import DownloadOptions, TrackMetadata
+
+
+class FakeYoutubeDL:
+    """Stand-in for yt_dlp.YoutubeDL that writes a file into the temp folder."""
+
+    extension = "mp3"
+    size = 200_000
+    captured_opts = None
+
+    def __init__(self, opts):
+        FakeYoutubeDL.captured_opts = opts
+        self.opts = opts
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def download(self, urls):
+        template = self.opts["outtmpl"]
+        path = Path(
+            template.replace("%(id)s", "video").replace("%(ext)s", self.extension)
+        )
+        path.write_bytes(b"0" * self.size)
+
+
+@pytest.fixture
+def fake_youtube(monkeypatch):
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(downloader.time, "sleep", lambda seconds: None)
+    FakeYoutubeDL.extension = "mp3"
+    FakeYoutubeDL.size = 200_000
+    FakeYoutubeDL.captured_opts = None
+    return FakeYoutubeDL
+
+
+@pytest.fixture
+def track():
+    return TrackMetadata(
+        title="Song",
+        artists=["Artist"],
+        youtube_url="https://www.youtube.com/watch?v=abcdefghijk",
+    )
+
+
+def test_download_does_not_accept_leftover_source_files(tmp_path, fake_youtube, track):
+    fake_youtube.extension = "webm"
+
+    with pytest.raises(RuntimeError):
+        downloader.AudioDownloader.download_audio(
+            track, tmp_path / "Song.mp3", DownloadOptions()
+        )
+
+    assert not (tmp_path / "Song.mp3").exists()
+
+
+def test_download_moves_converted_audio_to_destination(tmp_path, fake_youtube, track):
+    destination = tmp_path / "Song.mp3"
+
+    result = downloader.AudioDownloader.download_audio(
+        track, destination, DownloadOptions()
+    )
+
+    assert result == destination
+    assert destination.stat().st_size == 200_000
+
+
+def test_download_uses_maximum_bitrate_for_best_alias(tmp_path, fake_youtube, track):
+    options = DownloadOptions(format="mp3", bitrate="best")
+
+    downloader.AudioDownloader.download_audio(track, tmp_path / "Song.mp3", options)
+
+    assert fake_youtube.captured_opts is not None
+    assert (
+        fake_youtube.captured_opts["postprocessors"][0]["preferredquality"] == "320"
+    )

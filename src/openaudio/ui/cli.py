@@ -16,6 +16,7 @@ from openaudio.core.models import DownloadOptions, DownloadProgress, TrackStatus
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.ui.mobile import MobileUI
 from openaudio.ui.progress import DownloadUI
+from openaudio.utils.formatting import sanitize_filename
 from openaudio.utils.system import (
     check_internet_connection,
     get_default_music_dir,
@@ -96,7 +97,9 @@ def execute_download(
         return 1
 
     folder_name = playlist.title if playlist.total_tracks > 1 else ""
-    target_dir = options.output_dir / folder_name if folder_name else options.output_dir
+    target_dir = options.output_dir
+    if folder_name:
+        target_dir = target_dir / sanitize_filename(folder_name)
 
     if options.mobile_mode or mobile:
         mobile_ui.print_header(f"{playlist.title} ({playlist.total_tracks} tracks)")

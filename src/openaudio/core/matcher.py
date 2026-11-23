@@ -4,6 +4,7 @@ from rapidfuzz import fuzz
 import yt_dlp
 
 from openaudio.core.models import TrackMetadata
+from openaudio.core.youtube import YouTubeExtractor
 
 class AudioMatcher:
 
@@ -23,7 +24,7 @@ class AudioMatcher:
         candidates: Dict[str, float] = {}
 
         if track.youtube_url and track.source_provider == "youtube":
-            vid = track.youtube_id or (track.youtube_url.split("v=")[1].split("&")[0] if "v=" in track.youtube_url else "")
+            vid = track.youtube_id or YouTubeExtractor.parse_video_id(track.youtube_url)
             if vid and vid not in excluded:
                 candidates[track.youtube_url] = 100.0
 
@@ -61,7 +62,9 @@ class AudioMatcher:
                     if not video_id or video_id in excluded:
                         continue
 
-                    url = entry.get("url") or f"https://www.youtube.com/watch?v={video_id}"
+                    url = entry.get("url") or ""
+                    if not url.startswith("http"):
+                        url = f"https://www.youtube.com/watch?v={video_id}"
                     score = cls._score_candidate(track, entry)
                     if url not in candidates or score > candidates[url]:
                         candidates[url] = score
@@ -78,7 +81,7 @@ class AudioMatcher:
     ) -> Tuple[str, float]:
         excluded = exclude_ids or set()
         if not force_search and track.youtube_url and track.source_provider == "youtube":
-            vid = track.youtube_id or (track.youtube_url.split("v=")[1].split("&")[0] if "v=" in track.youtube_url else "")
+            vid = track.youtube_id or YouTubeExtractor.parse_video_id(track.youtube_url)
             if vid and vid not in excluded:
                 return track.youtube_url, 100.0
 
@@ -88,8 +91,7 @@ class AudioMatcher:
 
         best_url, best_score = candidates[0]
         track.youtube_url = best_url
-        if "v=" in best_url:
-            track.youtube_id = best_url.split("v=")[1].split("&")[0]
+        track.youtube_id = YouTubeExtractor.parse_video_id(best_url)
 
         return best_url, best_score
 
