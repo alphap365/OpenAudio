@@ -5,7 +5,32 @@ All notable changes to OpenAudio are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] - Unreleased
+## [1.1.1] - 2026-12-02
+
+### Added
+
+- Interactive filename-conflict choices: skip, create a numbered duplicate, or
+  replace an existing file when overwrite is enabled. Concurrent downloads
+  coordinate destination reservations to avoid writing to the same filename.
+- Reusable TUI modal dialogs with configurable actions and support for
+  presenting dialogs from background workers.
+
+### Changed
+
+- Default download filenames now use the clean track title only, without an
+  artist or leading track number. Existing configurations using the previous
+  built-in template migrate to the title-only default; custom templates remain
+  unchanged.
+
+### Fixed
+
+- Audio metadata tagging and tag cleanup now handle MP3, FLAC, WAV, Opus, Ogg
+  Vorbis, M4A, and AAC files using format-appropriate metadata.
+- TUI search-table columns no longer overflow narrow terminals, tab buttons
+  retain consistent height and spacing, and the status prefix appears only in
+  the dynamic activity indicator.
+
+## [1.1.0] - 2026-12-02
 
 ### Added
 
@@ -85,5 +110,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Resolved Ruff lint failures and renamed an ambiguous local variable.
 
-[1.1.0]: https://github.com/alphap365/OpenAudio/compare/v1.0.0...HEAD
+[1.1.1]: https://github.com/alphap365/OpenAudio/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/alphap365/OpenAudio/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/alphap365/OpenAudio/releases/tag/v1.0.0
