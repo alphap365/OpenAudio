@@ -1,10 +1,18 @@
+import logging
 import re
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 from rapidfuzz import fuzz
 import yt_dlp
 
-from openaudio.core.models import TrackMetadata
+from openaudio.core.models import TrackMetadata, is_missing_album
 from openaudio.core.youtube import YouTubeExtractor
+from openaudio.core.ytmusic import YTMusicResolver
+
+# Keep a stable reference for scoring fallbacks. Tests and callers may replace
+# the `YTMusicResolver` name, but the scoring implementation itself is constant.
+_YTMusicResolverImpl = YTMusicResolver
+
+logger = logging.getLogger(__name__)
 
 class AudioMatcher:
 
@@ -13,6 +21,12 @@ class AudioMatcher:
             "player_client": ["android_music", "android", "mweb", "web"],
         }
     }
+
+    # A catalog result at or above this score is trusted enough to skip the
+    # slower yt-dlp discovery pass. Below it, the legacy search still runs so
+    # obscure or loosely matched tracks keep their fallback candidates.
+    HIGH_CONFIDENCE_SCORE = 82.0
+    FALLBACK_SEARCH_LIMIT = 3
 
     @classmethod
     def get_ranked_candidates(
@@ -23,18 +37,101 @@ class AudioMatcher:
         excluded = exclude_ids or set()
         candidates: Dict[str, float] = {}
 
-        if track.youtube_url and track.source_provider == "youtube":
+        # A URL from an explicit link, a YTMusic recording lookup, or a yt-dlp
+        # search result is authoritative. Use it immediately instead of running
+        # catalog discovery again, which used to waste ~16s per track.
+        if track.youtube_url and track.source_provider in (
+            "youtube",
+            "ytmusic",
+            "search",
+        ):
             vid = track.youtube_id or YouTubeExtractor.parse_video_id(track.youtube_url)
             if vid and vid not in excluded:
-                candidates[track.youtube_url] = 100.0
+                return [(track.youtube_url, 100.0)]
 
+        # Prefer YTMusic for music-native recording/source discovery. Keep the
+        # existing yt-dlp search below as a compatibility/fallback path.
+        try:
+            resolver = YTMusicResolver()
+            canonical = resolver.resolve_song(track)
+            if not track.duration_seconds and canonical.duration_seconds:
+                track.duration_seconds = canonical.duration_seconds
+            if not track.artists and canonical.artists:
+                track.artists = canonical.artists
+            if is_missing_album(track.album) and canonical.album:
+                track.album = canonical.album
+            canonical_thumbnail = getattr(canonical, "thumbnail", None)
+            if not track.cover_url and canonical_thumbnail:
+                track.cover_url = canonical_thumbnail
+
+            confidence = cls._catalog_confidence(resolver, track, canonical)
+            # The canonical recording's own video id is usually the best audio
+            # source; it is generally an "ATV" track that the videos search
+            # used by resolve_sources() does not return.
+            canonical_id = getattr(canonical, "video_id", None)
+            if canonical_id and canonical_id not in excluded:
+                canonical_url = f"https://www.youtube.com/watch?v={canonical_id}"
+                candidates[canonical_url] = max(
+                    candidates.get(canonical_url, 0.0), confidence
+                )
+
+            # A strongly matched canonical recording already gives us a good
+            # source. Only pay for the extra source search when confidence is
+            # low or when there is no playable canonical video id.
+            best_score = max(candidates.values(), default=0.0)
+            if not canonical_id or best_score < cls.HIGH_CONFIDENCE_SCORE:
+                for url, score in resolver.resolve_sources(track):
+                    vid = YouTubeExtractor.parse_video_id(url)
+                    if vid and vid not in excluded:
+                        candidates[url] = max(candidates.get(url, 0.0), score)
+        except Exception:
+            # YTMusic is an enhancement, not a hard dependency. The legacy
+            # yt-dlp search remains the fallback when it is unavailable or fails.
+            logger.debug("YTMusic resolution failed; using yt-dlp fallback", exc_info=True)
+
+        # The yt-dlp fallback is only needed when the catalog could not provide
+        # a high-confidence source.
+        if max(candidates.values(), default=0.0) < cls.HIGH_CONFIDENCE_SCORE:
+            cls._add_ytdlp_candidates(track, candidates, excluded)
+
+        ranked = sorted(candidates.items(), key=lambda x: x[1], reverse=True)
+        return ranked
+
+    @staticmethod
+    def _catalog_confidence(
+        resolver: object, track: TrackMetadata, canonical: Any
+    ) -> float:
+        scorer = getattr(resolver, "score_song", None)
+        if callable(scorer):
+            try:
+                return float(scorer(track, canonical))
+            except Exception:
+                logger.debug("Catalog confidence scoring failed", exc_info=True)
+        try:
+            return float(_YTMusicResolverImpl.score_song(track, canonical))
+        except Exception:
+            return 0.0
+
+    @classmethod
+    def _add_ytdlp_candidates(
+        cls,
+        track: TrackMetadata,
+        candidates: Dict[str, float],
+        excluded: Set[str],
+    ) -> None:
         clean_title = re.sub(r"\s*[\(\[].*?[\)\]]", "", track.title).strip()
-        queries = [
-            f"ytsearch6:{track.primary_artist} - {clean_title} Official Audio",
-            f"ytsearch6:{track.primary_artist} {clean_title} audio",
-            f"ytsearch6:{clean_title} {track.primary_artist}",
-            f"ytsearch6:{track.title} {track.primary_artist}",
-        ]
+        queries: List[str] = []
+        seen: Set[str] = set()
+        for query in (
+            f"ytsearch{cls.FALLBACK_SEARCH_LIMIT}:{track.primary_artist} - {clean_title} Official Audio",
+            f"ytsearch{cls.FALLBACK_SEARCH_LIMIT}:{track.primary_artist} {clean_title} audio",
+            f"ytsearch{cls.FALLBACK_SEARCH_LIMIT}:{clean_title} {track.primary_artist}",
+            f"ytsearch{cls.FALLBACK_SEARCH_LIMIT}:{track.title} {track.primary_artist}",
+        ):
+            key = query.lower()
+            if key not in seen:
+                seen.add(key)
+                queries.append(query)
 
         ydl_opts = {
             "extract_flat": True,
@@ -69,8 +166,10 @@ class AudioMatcher:
                     if url not in candidates or score > candidates[url]:
                         candidates[url] = score
 
-        ranked = sorted(candidates.items(), key=lambda x: x[1], reverse=True)
-        return ranked
+                # Stop after the first query that already produced a trusted
+                # match instead of always running every fallback query.
+                if max(candidates.values(), default=0.0) >= cls.HIGH_CONFIDENCE_SCORE:
+                    break
 
     @classmethod
     def match_track(
@@ -80,7 +179,7 @@ class AudioMatcher:
         exclude_ids: Optional[Set[str]] = None,
     ) -> Tuple[str, float]:
         excluded = exclude_ids or set()
-        if not force_search and track.youtube_url and track.source_provider == "youtube":
+        if not force_search and track.youtube_url and track.source_provider in ("youtube", "ytmusic"):
             vid = track.youtube_id or YouTubeExtractor.parse_video_id(track.youtube_url)
             if vid and vid not in excluded:
                 return track.youtube_url, 100.0

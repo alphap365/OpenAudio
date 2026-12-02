@@ -75,17 +75,19 @@ class OpenAudioApp(App):
         align: center middle;
         height: 3;
         width: 100%;
+        padding: 0 1;
         background: #000000;
         border-bottom: solid #333333;
     }
 
     .tab-btn {
-        margin: 0 1;
+        margin: 0 2;
+        padding: 0 2;
         background: #000000;
         color: #737373;
         border: solid #333333;
         text-style: bold;
-        min-width: 24;
+        min-width: 26;
         text-align: center;
     }
 
@@ -102,12 +104,13 @@ class OpenAudioApp(App):
     }
 
     .tab-btn-active {
-        margin: 0 1;
+        margin: 0 2;
+        padding: 0 2;
         background: #ffffff;
         color: #000000;
         border: solid #ffffff;
         text-style: bold;
-        min-width: 24;
+        min-width: 26;
         text-align: center;
     }
 
@@ -129,7 +132,7 @@ class OpenAudioApp(App):
         align: center top;
         width: 100%;
         height: 1fr;
-        padding: 1 0;
+        padding: 1 2 2 2;
         overflow-y: auto;
     }
 
@@ -148,18 +151,18 @@ class OpenAudioApp(App):
         color: #ffffff;
         text-style: bold;
         margin-top: 0;
-        margin-bottom: 1;
+        margin-bottom: 2;
         width: 100%;
     }
 
-    
     .center-input {
         border: solid #333333;
         background: #000000;
         color: #ffffff;
-        width: 72;
+        width: 78;
         text-align: center;
         margin-top: 1;
+        margin-bottom: 1;
     }
 
     .center-input:focus {
@@ -171,10 +174,10 @@ class OpenAudioApp(App):
         border: solid #333333;
         background: #000000;
         color: #ffffff;
-        width: 66;
+        width: 70;
         text-align: center;
         margin-top: 0;
-        margin-bottom: 0;
+        margin-bottom: 1;
     }
 
     .settings-input:focus {
@@ -186,7 +189,7 @@ class OpenAudioApp(App):
     .btn-row {
         align: center middle;
         width: 100%;
-        height: 3;
+        height: 4;
         margin: 1 0;
     }
 
@@ -194,9 +197,10 @@ class OpenAudioApp(App):
         border: solid #ffffff;
         background: #ffffff;
         color: #000000;
-        margin: 0 1;
+        margin: 0 2;
+        padding: 0 2;
         text-style: bold;
-        min-width: 20;
+        min-width: 22;
         text-align: center;
     }
 
@@ -218,7 +222,8 @@ class OpenAudioApp(App):
         border: solid #333333;
         background: #000000;
         color: #ffffff;
-        margin: 0 1;
+        margin: 0 2;
+        padding: 0 2;
         text-style: bold;
         min-width: 16;
         text-align: center;
@@ -240,11 +245,31 @@ class OpenAudioApp(App):
     .monitor-card {
         border: solid #ffffff;
         background: #000000;
-        padding: 1 2;
-        width: 72;
+        padding: 1 3;
+        width: 78;
         height: auto;
         margin: 1 0;
         align: center middle;
+    }
+
+    .monitor-top {
+        align: center middle;
+        width: 100%;
+        height: 1;
+        margin-bottom: 1;
+    }
+
+    .activity-indicator {
+        color: #7dd3fc;
+        text-style: bold;
+        text-align: left;
+        width: 1fr;
+    }
+
+    .monitor-counter {
+        color: #8a8a8a;
+        text-align: right;
+        width: auto;
     }
 
     .monitor-header {
@@ -252,7 +277,7 @@ class OpenAudioApp(App):
         text-style: bold;
         text-align: center;
         width: 100%;
-        margin-bottom: 1;
+        margin-bottom: 0;
     }
 
     .monitor-track {
@@ -271,15 +296,42 @@ class OpenAudioApp(App):
 
     .monitor-bar {
         margin: 0 0 1 0;
-        width: 58;
+        width: 64;
+    }
+
+    .progress-meta {
+        align: center middle;
+        width: 100%;
+        height: 1;
+        margin-bottom: 1;
+    }
+
+    .meta-percent {
+        color: #ffffff;
+        text-style: bold;
+        width: 10;
+        text-align: center;
+    }
+
+    .meta-item {
+        color: #8a8a8a;
+        width: 18;
+        text-align: center;
+    }
+
+    .batch-label {
+        color: #8a8a8a;
+        text-align: center;
+        width: 100%;
+        margin-bottom: 0;
     }
 
     
     .search-table {
         border: solid #333333;
         background: #000000;
-        width: 72;
-        height: 12;
+        width: 78;
+        height: 14;
         margin: 1 0;
     }
 
@@ -287,14 +339,37 @@ class OpenAudioApp(App):
         border: solid #ffffff;
     }
 
-    
+    .search-status {
+        text-align: center;
+        width: 100%;
+        height: 1;
+        margin-bottom: 1;
+    }
+
+    .search-status-idle {
+        color: #666666;
+    }
+
+    .search-status-busy {
+        color: #fbbf24;
+        text-style: bold;
+    }
+
+    .search-status-ok {
+        color: #4ade80;
+    }
+
+    .search-status-error {
+        color: #f87171;
+    }
+
     .settings-card {
         border: solid #333333;
         background: #000000;
-        padding: 0 1;
-        width: 72;
+        padding: 0 2;
+        width: 78;
         height: auto;
-        margin: 0 0;
+        margin: 0 0 1 0;
         align: center middle;
     }
 
@@ -303,15 +378,23 @@ class OpenAudioApp(App):
         text-style: bold;
         text-align: center;
         width: 100%;
-        margin-top: 0;
+        margin-top: 1;
+        margin-bottom: 1;
+    }
+
+    .settings-help {
+        color: #8a8a8a;
+        text-align: center;
+        width: 100%;
+        margin-top: 1;
         margin-bottom: 0;
     }
 
     .toggle-row {
         align: center middle;
         width: 100%;
-        height: 3;
-        margin-bottom: 0;
+        height: 4;
+        margin-bottom: 1;
     }
 
     .toggle-btn {
@@ -319,8 +402,9 @@ class OpenAudioApp(App):
         background: #000000;
         color: #737373;
         margin: 0 1;
+        padding: 0 1;
         text-style: bold;
-        min-width: 11;
+        min-width: 12;
         text-align: center;
     }
 
@@ -340,8 +424,9 @@ class OpenAudioApp(App):
         background: #ffffff;
         color: #000000;
         margin: 0 1;
+        padding: 0 1;
         text-style: bold;
-        min-width: 11;
+        min-width: 12;
         text-align: center;
     }
 
@@ -358,11 +443,11 @@ class OpenAudioApp(App):
     }
 
     .settings-status {
-        color: #ffffff;
+        color: #4ade80;
         text-align: center;
         width: 100%;
         text-style: bold;
-        margin-top: 0;
+        margin-top: 1;
     }
 
     #section-bitrate {
@@ -407,6 +492,9 @@ class OpenAudioApp(App):
         self.active_tab = "download"
         self.search_debounce_task: Optional[asyncio.Task] = None
         self.search_results_cache: List[dict] = []
+        self._activity_status = "READY"
+        self._spinner_index = 0
+        self._spinner_frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
         self.selected_format = self.config.get("format", "mp3").lower()
         self.selected_bitrate = self.config.get("bitrate", "320k")
@@ -414,6 +502,10 @@ class OpenAudioApp(App):
         self.fetch_lyrics = self.config.get("fetch_lyrics", True)
         self.save_lrc = self.config.get("save_lrc", False)
         self.overwrite = self.config.get("overwrite", False)
+        self.fill_missing_metadata = self.config.get("fill_missing_metadata", True)
+        self.search_source = str(self.config.get("search_source", "auto")).lower()
+        if self.search_source not in ("auto", "spotify", "ytmusic"):
+            self.search_source = "auto"
         try:
             self.concurrent_downloads = max(1, min(5, int(self.config.get("concurrent_downloads", 3))))
         except Exception:
@@ -444,12 +536,20 @@ class OpenAudioApp(App):
 
             with Center():
                 with Vertical(id="download-monitor", classes="monitor-card hidden"):
+                    with Horizontal(classes="monitor-top"):
+                        yield Label("● READY", id="activity-indicator", classes="activity-indicator")
+                        yield Label("", id="monitor-counter", classes="monitor-counter")
                     yield Label("DOWNLOADING", id="monitor-title", classes="monitor-header")
                     yield Label("", id="track-info-label", classes="monitor-track")
                     with Center():
                         yield ProgressBar(total=100, show_eta=False, id="track-progress", classes="monitor-bar")
+                    with Horizontal(classes="progress-meta"):
+                        yield Label("0%", id="track-percent", classes="meta-percent")
+                        yield Label("", id="track-speed", classes="meta-item")
+                        yield Label("", id="track-eta", classes="meta-item")
                     with Center():
                         yield ProgressBar(total=100, show_eta=False, id="batch-progress", classes="monitor-bar")
+                    yield Label("0 / 0 tracks", id="batch-label", classes="batch-label")
                     yield Label("Status: [ CONNECTING ]", id="metrics-label", classes="monitor-status")
 
         with Vertical(id="pane-search", classes="tab-pane-view hidden"):
@@ -461,6 +561,12 @@ class OpenAudioApp(App):
                     id="live-search-input",
                     classes="center-input",
                 )
+
+            yield Label(
+                "Start typing to search the selected catalog",
+                id="search-status",
+                classes="search-status search-status-idle",
+            )
 
             with Center():
                 yield DataTable(id="search-data-table", classes="search-table", zebra_stripes=True)
@@ -495,6 +601,29 @@ class OpenAudioApp(App):
                             cls_name = "toggle-btn-active" if is_act else "toggle-btn"
                             yield Button(str(c), id=f"concurrent-{c}", classes=cls_name)
 
+                    yield Label("SEARCH & DISCOVERY", classes="settings-subheader")
+                    with Horizontal(classes="toggle-row"):
+                        for source, label in (
+                            ("auto", "AUTO"),
+                            ("spotify", "SPOTIFY"),
+                            ("ytmusic", "YTMUSIC"),
+                        ):
+                            is_act = source == self.search_source
+                            cls_name = "toggle-btn-active" if is_act else "toggle-btn"
+                            yield Button(label, id=f"source-{source}", classes=cls_name)
+
+                    fill_cls = "toggle-btn-active" if self.fill_missing_metadata else "toggle-btn"
+                    with Horizontal(classes="toggle-row"):
+                        yield Button(
+                            f"FILL MISSING TAGS: {'ON' if self.fill_missing_metadata else 'OFF'}",
+                            id="toggle-fill-tags",
+                            classes=fill_cls,
+                        )
+                    yield Label(
+                        "Links use their own service. Audio always comes from YouTube.",
+                        classes="settings-help",
+                    )
+
                     yield Label("OUTPUT DIRECTORY", classes="settings-subheader")
                     yield Input(
                         value=str(self.config.get("output_dir", get_default_music_dir())),
@@ -526,7 +655,46 @@ class OpenAudioApp(App):
     def on_mount(self) -> None:
         table = self.query_one("#search-data-table", DataTable)
         table.cursor_type = "row"
-        table.add_columns("NO", "TITLE", "ARTIST", "DURATION")
+        table.add_columns("NO", "TITLE", "ARTIST", "DURATION", "SOURCE")
+        self.set_interval(0.12, self._animate_activity)
+
+    def _set_activity(self, status: str) -> None:
+        self._activity_status = status
+        self._render_activity()
+
+    def _animate_activity(self) -> None:
+        if self._activity_status not in ("READY", "COMPLETE", "FAILED"):
+            self._spinner_index = (self._spinner_index + 1) % len(self._spinner_frames)
+        self._render_activity()
+
+    def _render_activity(self) -> None:
+        try:
+            label = self.query_one("#activity-indicator", Label)
+        except Exception:
+            return
+
+        symbols = {"READY": "●", "COMPLETE": "✓", "FAILED": "✕"}
+        symbol = symbols.get(
+            self._activity_status,
+            self._spinner_frames[self._spinner_index],
+        )
+        label.update(f"{symbol} {self._activity_status}")
+
+    def _set_search_status(self, message: str, tone: str = "idle") -> None:
+        try:
+            label = self.query_one("#search-status", Label)
+        except Exception:
+            return
+        for candidate in ("idle", "busy", "ok", "error"):
+            label.remove_class(f"search-status-{candidate}")
+        label.add_class(f"search-status-{tone}")
+        label.update(message)
+
+    def _clear_settings_status(self) -> None:
+        try:
+            self.query_one("#settings-status-label", Label).update("")
+        except Exception:
+            pass
 
     def action_switch_tab(self, tab_name: str) -> None:
         self.active_tab = tab_name
@@ -598,6 +766,9 @@ class OpenAudioApp(App):
             table = self.query_one("#search-data-table", DataTable)
             table.clear()
             self.search_results_cache = []
+            self._set_search_status(
+                "Start typing to search the selected catalog", "idle"
+            )
             input_w.focus()
 
         elif btn_id.startswith("fmt-"):
@@ -641,6 +812,27 @@ class OpenAudioApp(App):
                 else:
                     btn.remove_class("toggle-btn-active")
                     btn.add_class("toggle-btn")
+
+        elif btn_id.startswith("source-"):
+            source = btn_id.replace("source-", "")
+            if source in ("auto", "spotify", "ytmusic"):
+                self.search_source = source
+                for candidate in ("auto", "spotify", "ytmusic"):
+                    btn = self.query_one(f"#source-{candidate}", Button)
+                    if candidate == source:
+                        btn.remove_class("toggle-btn")
+                        btn.add_class("toggle-btn-active")
+                    else:
+                        btn.remove_class("toggle-btn-active")
+                        btn.add_class("toggle-btn")
+
+        elif btn_id == "toggle-fill-tags":
+            self.fill_missing_metadata = not self.fill_missing_metadata
+            btn = self.query_one("#toggle-fill-tags", Button)
+            btn.label = (
+                f"FILL MISSING TAGS: {'ON' if self.fill_missing_metadata else 'OFF'}"
+            )
+            self._update_toggle_style(btn, self.fill_missing_metadata)
 
         elif btn_id == "toggle-artwork":
             self.embed_cover = not self.embed_cover
@@ -694,11 +886,18 @@ class OpenAudioApp(App):
                 self.search_debounce_task.cancel()
 
             if len(query) >= 2:
+                self._set_search_status("SEARCHING CATALOG...", "busy")
                 self.search_debounce_task = asyncio.create_task(self._debounced_search(query))
             elif not query:
                 table = self.query_one("#search-data-table", DataTable)
                 table.clear()
                 self.search_results_cache = []
+                self._set_search_status(
+                    "Start typing to search the selected catalog",
+                    "idle",
+                )
+            else:
+                self._set_search_status("TYPE AT LEAST 2 CHARACTERS", "idle")
 
     async def _debounced_search(self, query: str) -> None:
         try:
@@ -709,55 +908,47 @@ class OpenAudioApp(App):
 
     @work(thread=True)
     def execute_live_search(self, query: str) -> None:
-        import yt_dlp
-
-        ydl_opts = {
-            "extract_flat": True,
-            "skip_download": True,
-            "quiet": True,
-            "no_warnings": True,
-            "geo_bypass": True,
-            "extractor_args": {
-                "youtube": {
-                    "player_client": ["android_music", "android", "mweb", "web"],
-                }
-            },
-        }
-
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                res = ydl.extract_info(f"ytsearch10:{query}", download=False)
-                entries = res.get("entries", []) if res else []
+            self.app.call_from_thread(
+                self._set_search_status, "SEARCHING CATALOG...", "busy"
+            )
+            playlist = DownloadPipeline.search_tracks(
+                query,
+                search_source=self.search_source,
+                limit=10,
+            )
 
-                results = []
-                for idx, e in enumerate(entries, 1):
-                    if not e:
-                        continue
-                    vid = e.get("id")
-                    title = e.get("title") or "Unknown"
-                    uploader = e.get("uploader") or e.get("channel") or "Unknown Artist"
-                    duration = e.get("duration", 0) or 0
-                    url = e.get("url") or (f"https://www.youtube.com/watch?v={vid}" if vid else None)
+            results = []
+            for idx, track in enumerate(playlist.tracks, 1):
+                duration = (
+                    format_duration(track.duration_seconds)
+                    if track.duration_seconds
+                    else "--:--"
+                )
+                results.append({
+                    "index": idx,
+                    "title": track.title,
+                    "artist": track.artist_str,
+                    "duration": duration,
+                    "url": track.youtube_url or track.source_url,
+                    "id": track.youtube_id or track.source_id,
+                    "track": track,
+                    "source": track.source_provider.upper(),
+                })
 
-                    dur_str = format_duration(float(duration)) if duration else "--:--"
-
-                    results.append({
-                        "index": idx,
-                        "title": title,
-                        "artist": uploader,
-                        "duration": dur_str,
-                        "url": url,
-                        "id": vid,
-                    })
-
-                self.app.call_from_thread(self._update_search_table, results)
+            self.app.call_from_thread(self._update_search_table, results)
         except Exception:
-            pass
+            self.app.call_from_thread(self._update_search_table, [])
 
     def _update_search_table(self, results: List[dict]) -> None:
         table = self.query_one("#search-data-table", DataTable)
         table.clear()
         self.search_results_cache = results
+
+        if results:
+            self._set_search_status(f"{len(results)} RESULTS", "ok")
+        else:
+            self._set_search_status("NO RESULTS FOUND", "error")
 
         for r in results:
             table.add_row(
@@ -765,6 +956,7 @@ class OpenAudioApp(App):
                 r["title"],
                 r["artist"],
                 r["duration"],
+                r.get("source", ""),
                 key=str(r["index"]),
             )
 
@@ -779,8 +971,28 @@ class OpenAudioApp(App):
         cursor_row = table.cursor_row
         if cursor_row is not None and cursor_row < len(self.search_results_cache):
             track_data = self.search_results_cache[cursor_row]
+            track = track_data.get("track")
             url = track_data.get("url")
-            if url:
+
+            if track is not None:
+                display = (
+                    track.youtube_url
+                    or track.source_url
+                    or f"{track.artist_str} - {track.title}"
+                )
+                self.action_switch_tab("download")
+                input_w = self.query_one("#download-url-input", Input)
+                input_w.value = display
+                playlist = PlaylistInfo(
+                    title=track.title,
+                    author=track.primary_artist,
+                    cover_url=track.cover_url,
+                    tracks=[track],
+                    source_url=display,
+                    source_type="search",
+                )
+                self.start_download_task(display, playlist)
+            elif url:
                 self.action_switch_tab("download")
                 input_w = self.query_one("#download-url-input", Input)
                 input_w.value = url
@@ -797,14 +1009,19 @@ class OpenAudioApp(App):
         self.config["save_lrc"] = self.save_lrc
         self.config["overwrite"] = self.overwrite
         self.config["concurrent_downloads"] = self.concurrent_downloads
+        self.config["fill_missing_metadata"] = self.fill_missing_metadata
+        self.config["search_source"] = self.search_source
 
         save_config(self.config)
         self.download_options = get_download_options()
 
         status_lbl = self.query_one("#settings-status-label", Label)
-        status_lbl.update("[ SETTINGS SAVED ]")
+        status_lbl.update("✓ SETTINGS SAVED")
+        self.set_timer(2.5, self._clear_settings_status)
 
-    def start_download_task(self, query_or_url: str) -> None:
+    def start_download_task(
+        self, query_or_url: str, playlist_info: Optional[PlaylistInfo] = None
+    ) -> None:
         if self.is_downloading:
             return
 
@@ -819,24 +1036,34 @@ class OpenAudioApp(App):
         t_prog = self.query_one("#track-progress", ProgressBar)
         b_prog = self.query_one("#batch-progress", ProgressBar)
 
+        self._set_activity("FETCHING METADATA")
         title_lbl.update("FETCHING METADATA")
         info_lbl.update(f"{query_or_url}")
         metrics_lbl.update("Status: [ CONNECTING ]")
+        self.query_one("#monitor-counter", Label).update("")
+        self.query_one("#track-percent", Label).update("0%")
+        self.query_one("#track-speed", Label).update("")
+        self.query_one("#track-eta", Label).update("")
+        self.query_one("#batch-label", Label).update("Preparing queue...")
         t_prog.update(progress=0)
         b_prog.update(progress=0)
 
-        self.run_download_worker(query_or_url)
+        self.run_download_worker(query_or_url, playlist_info)
 
     @work(thread=True)
-    def run_download_worker(self, query_or_url: str) -> None:
+    def run_download_worker(
+        self, query_or_url: str, playlist_info: Optional[PlaylistInfo] = None
+    ) -> None:
         opts = get_download_options()
 
         try:
-            playlist_info = DownloadPipeline.resolve_input(
-                query_or_url,
-                spotify_client_id=self.config.get("spotify_client_id", ""),
-                spotify_client_secret=self.config.get("spotify_client_secret", ""),
-            )
+            if playlist_info is None:
+                playlist_info = DownloadPipeline.resolve_input(
+                    query_or_url,
+                    spotify_client_id=self.config.get("spotify_client_id", ""),
+                    spotify_client_secret=self.config.get("spotify_client_secret", ""),
+                    search_source=self.search_source,
+                )
 
             total_tracks = len(playlist_info.tracks)
             folder_name = playlist_info.title if total_tracks > 1 else ""
@@ -911,8 +1138,12 @@ class OpenAudioApp(App):
     def _on_metadata_resolved(self, playlist: PlaylistInfo) -> None:
         title_lbl = self.query_one("#monitor-title", Label)
         info_lbl = self.query_one("#track-info-label", Label)
+        self._set_activity("MATCHING & DOWNLOADING")
         title_lbl.update(f"FOUND {len(playlist.tracks)} TRACK(S)")
         info_lbl.update(f"{playlist.title} - {playlist.author}")
+        self.query_one("#monitor-counter", Label).update(
+            f"0 / {len(playlist.tracks)}"
+        )
 
     def _update_progress_ui(self, prog: DownloadProgress, active_count: int = 1, completed: int = 0) -> None:
         title_lbl = self.query_one("#monitor-title", Label)
@@ -921,18 +1152,37 @@ class OpenAudioApp(App):
         t_prog = self.query_one("#track-progress", ProgressBar)
 
         status_str = prog.status.value.upper()
+        self._set_activity(status_str)
+
         if active_count > 1:
-            title_lbl.update(f"MULTI-DOWNLOAD [{completed}/{prog.total_tracks} DONE | {active_count} ACTIVE]")
+            title_lbl.update(
+                f"MULTI-DOWNLOAD [{completed}/{prog.total_tracks} DONE | {active_count} ACTIVE]"
+            )
         elif prog.current_track_idx > 0 and prog.total_tracks > 0:
             title_lbl.update(f"TRACK [{prog.current_track_idx}/{prog.total_tracks}]")
 
         if prog.track_title:
-            info_lbl.update(f"[{prog.current_track_idx}/{prog.total_tracks}] {prog.track_title}")
+            info_lbl.update(
+                f"[{prog.current_track_idx}/{prog.total_tracks}] {prog.track_title}"
+            )
+
+        self.query_one("#track-percent", Label).update(
+            f"{prog.download_percent:.0f}%"
+        )
+        self.query_one("#track-speed", Label).update(prog.speed_str or "—")
+        self.query_one("#track-eta", Label).update(
+            f"ETA {prog.eta_str}" if prog.eta_str else ""
+        )
+        self.query_one("#monitor-counter", Label).update(
+            f"{completed} / {prog.total_tracks}"
+        )
 
         speed_part = f" | {prog.speed_str}" if prog.speed_str else ""
         eta_part = f" | ETA: {prog.eta_str}" if prog.eta_str else ""
         thread_info = f" ({active_count} active)" if active_count > 1 else ""
-        metrics_lbl.update(f"Status: [ {status_str} ]{thread_info}{speed_part}{eta_part}")
+        metrics_lbl.update(
+            f"Status: [ {status_str} ]{thread_info}{speed_part}{eta_part}"
+        )
 
         t_prog.update(progress=prog.download_percent)
 
@@ -941,19 +1191,29 @@ class OpenAudioApp(App):
         if total > 0:
             pct = current / total * 100.0
             b_prog.update(progress=pct)
+            self.query_one("#batch-label", Label).update(
+                f"{current} / {total} tracks complete"
+            )
 
     def _on_download_complete(self, success: int, total: int, out_dir: Path) -> None:
         title_lbl = self.query_one("#monitor-title", Label)
         info_lbl = self.query_one("#track-info-label", Label)
         metrics_lbl = self.query_one("#metrics-label", Label)
+        self._set_activity("COMPLETE")
         title_lbl.update("DOWNLOAD COMPLETE")
         info_lbl.update(f"Processed: {success} / {total} tracks")
-        metrics_lbl.update(f"Saved to: {out_dir}")
+        status_word = "DONE" if success == total else "DONE WITH ERRORS"
+        metrics_lbl.update(f"Status: [ {status_word} ] | Saved to: {out_dir}")
+        self.query_one("#track-percent", Label).update("100%")
+        self.query_one("#batch-label", Label).update(
+            f"{success} / {total} tracks saved"
+        )
 
     def _on_download_error(self, err_msg: str) -> None:
         title_lbl = self.query_one("#monitor-title", Label)
         info_lbl = self.query_one("#track-info-label", Label)
         metrics_lbl = self.query_one("#metrics-label", Label)
+        self._set_activity("FAILED")
         title_lbl.update("ERROR")
         info_lbl.update(f"{err_msg}")
         metrics_lbl.update("Status: [ FAILED ]")

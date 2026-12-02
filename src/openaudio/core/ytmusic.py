@@ -1,0 +1,315 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, List, Optional
+
+from rapidfuzz import fuzz
+
+from openaudio.core.models import PlaylistInfo, TrackMetadata
+
+try:
+    from ytmusicapi import YTMusic
+except ImportError:  # Optional integration; legacy yt-dlp path remains available.
+    YTMusic = None  # type: ignore[assignment,misc]
+
+
+@dataclass(frozen=True)
+class YTMusicSong:
+    video_id: str
+    title: str
+    artists: List[str]
+    album: str
+    duration_seconds: float
+    album_id: Optional[str] = None
+    video_type: str = ""
+    views: int = 0
+    thumbnail: Optional[str] = None
+
+    @property
+    def url(self) -> str:
+        return f"https://www.youtube.com/watch?v={self.video_id}"
+
+
+@dataclass(frozen=True)
+class YTMusicSource:
+    video_id: str
+    title: str
+    artists: List[str]
+    duration_seconds: float
+    video_type: str = ""
+    views: int = 0
+
+    @property
+    def url(self) -> str:
+        return f"https://www.youtube.com/watch?v={self.video_id}"
+
+
+class YTMusicResolver:
+    """Music-native discovery and source resolution using ytmusicapi.
+
+    This class deliberately does not download anything. It resolves recording
+    metadata first, then discovers YouTube Music video sources for that
+    recording. Callers can continue using the existing yt-dlp downloader.
+    """
+
+    def __init__(self, client: Any = None) -> None:
+        if client is not None:
+            self.client = client
+        elif YTMusic is not None:
+            self.client = YTMusic()
+        else:
+            raise RuntimeError("ytmusicapi is not installed")
+
+    @staticmethod
+    def _duration_seconds(value: Any) -> float:
+        if isinstance(value, (int, float)):
+            return float(value)
+        if not value:
+            return 0.0
+        text = str(value).strip()
+        parts = text.split(":")
+        try:
+            if len(parts) == 3:
+                return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+            if len(parts) == 2:
+                return float(parts[0]) * 60 + float(parts[1])
+            return float(text)
+        except (TypeError, ValueError):
+            return 0.0
+
+    @staticmethod
+    def _views(value: Any) -> int:
+        """Parse ytmusicapi view counts, which are human-readable strings.
+
+        The API returns values such as ``"3.7B"``, ``"51M"`` or ``"127K"``,
+        so calling ``int()`` directly on the field raises ``ValueError``.
+        """
+        if isinstance(value, bool):
+            return 0
+        if isinstance(value, (int, float)):
+            return int(value)
+        if not value:
+            return 0
+
+        text = str(value).strip().upper().replace(",", "")
+        multiplier = 1
+        if text.endswith("B"):
+            multiplier = 1_000_000_000
+            text = text[:-1]
+        elif text.endswith("M"):
+            multiplier = 1_000_000
+            text = text[:-1]
+        elif text.endswith("K"):
+            multiplier = 1_000
+            text = text[:-1]
+
+        try:
+            return int(float(text) * multiplier)
+        except (TypeError, ValueError):
+            return 0
+
+    @staticmethod
+    def _artists(item: dict) -> List[str]:
+        result: List[str] = []
+        for artist in item.get("artists") or []:
+            name = artist.get("name") if isinstance(artist, dict) else str(artist)
+            if name and name not in result:
+                result.append(name)
+        if not result:
+            artist = item.get("artist")
+            if isinstance(artist, dict):
+                artist = artist.get("name")
+            if artist:
+                result.append(str(artist))
+        return result
+
+    @staticmethod
+    def _thumbnail(item: dict) -> Optional[str]:
+        thumbnails = item.get("thumbnails")
+        if not isinstance(thumbnails, list):
+            return None
+        valid = [
+            thumb for thumb in thumbnails
+            if isinstance(thumb, dict) and thumb.get("url")
+        ]
+        if not valid:
+            return None
+        best = max(
+            valid,
+            key=lambda thumb: (thumb.get("width") or 0) * (thumb.get("height") or 0),
+        )
+        return best.get("url")
+
+    @classmethod
+    def _song_from_item(cls, item: dict) -> Optional[YTMusicSong]:
+        video_id = item.get("videoId")
+        title = item.get("title")
+        if not video_id or not title:
+            return None
+        album = item.get("album") or {}
+        if isinstance(album, dict):
+            album_name = album.get("name") or ""
+            album_id = album.get("id")
+        else:
+            album_name = str(album)
+            album_id = None
+        return YTMusicSong(
+            video_id=str(video_id),
+            title=str(title),
+            artists=cls._artists(item),
+            album=str(album_name),
+            duration_seconds=cls._duration_seconds(item.get("duration_seconds") or item.get("duration")),
+            album_id=album_id,
+            video_type=str(item.get("videoType") or ""),
+            views=cls._views(item.get("views")),
+            thumbnail=(
+                cls._thumbnail(item)
+                or f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+            ),
+        )
+
+    @classmethod
+    def _source_from_item(cls, item: dict) -> Optional[YTMusicSource]:
+        video_id = item.get("videoId")
+        title = item.get("title")
+        if not video_id or not title:
+            return None
+        return YTMusicSource(
+            video_id=str(video_id),
+            title=str(title),
+            artists=cls._artists(item),
+            duration_seconds=cls._duration_seconds(item.get("duration_seconds") or item.get("duration")),
+            video_type=str(item.get("videoType") or ""),
+            views=cls._views(item.get("views")),
+        )
+
+    @staticmethod
+    def _query_text(track: TrackMetadata) -> str:
+        return f"{track.primary_artist} {track.title}".strip()
+
+    @classmethod
+    def _identity_score(cls, track: TrackMetadata, song: YTMusicSong) -> float:
+        title = fuzz.token_set_ratio(track.title, song.title)
+        target_artists = [a.lower() for a in track.artists if a]
+        result_artists = [a.lower() for a in song.artists if a]
+        artist_score = 0.0
+        if target_artists and result_artists:
+            artist_score = max(fuzz.token_set_ratio(a, b) for a in target_artists for b in result_artists)
+
+        duration_score = 0.0
+        if track.duration_seconds > 0 and song.duration_seconds > 0:
+            diff = abs(track.duration_seconds - song.duration_seconds)
+            if diff <= 2:
+                duration_score = 100.0
+            elif diff <= 5:
+                duration_score = 90.0
+            elif diff <= 10:
+                duration_score = 70.0
+            elif diff <= 20:
+                duration_score = 40.0
+            else:
+                duration_score = max(0.0, 40.0 - diff)
+
+        return title * 0.55 + artist_score * 0.35 + duration_score * 0.10
+
+    @classmethod
+    def score_song(cls, track: TrackMetadata, song: YTMusicSong) -> float:
+        """Return a 0-100 confidence score for a catalog song match."""
+        return cls._identity_score(track, song)
+
+    def search_songs(self, query: str, limit: int = 20) -> List[YTMusicSong]:
+        results = self.client.search(query, filter="songs", limit=limit)
+        songs: List[YTMusicSong] = []
+        for item in results or []:
+            song = self._song_from_item(item)
+            if song:
+                songs.append(song)
+        return songs[:limit]
+
+    def resolve_song(self, track: TrackMetadata, limit: int = 20) -> YTMusicSong:
+        songs = self.search_songs(self._query_text(track), limit=limit)
+        if not songs:
+            raise RuntimeError(f"No YTMusic songs found for '{track.artist_str} - {track.title}'")
+
+        best = max(songs, key=lambda song: self._identity_score(track, song))
+        return best
+
+    @classmethod
+    def track_from_song(
+        cls, song: YTMusicSong, index: int = 1, total: int = 1
+    ) -> TrackMetadata:
+        artist = song.artists[0] if song.artists else "Unknown Artist"
+        return TrackMetadata(
+            title=song.title,
+            artists=song.artists or [artist],
+            album=song.album or "Single",
+            album_artist=artist,
+            duration_seconds=song.duration_seconds,
+            track_number=index,
+            total_tracks=total,
+            cover_url=song.thumbnail,
+            source_url=song.url,
+            source_id=song.video_id,
+            source_provider="ytmusic",
+            youtube_id=song.video_id,
+            youtube_url=song.url,
+        )
+
+    def resolve_track(self, query: str, limit: int = 20) -> PlaylistInfo:
+        songs = self.search_songs(query, limit=limit)
+        if not songs:
+            raise ValueError(f"No YTMusic songs found for query: '{query}'")
+        song = max(songs, key=lambda item: fuzz.token_set_ratio(query, f"{', '.join(item.artists)} {item.title}"))
+        artist = song.artists[0] if song.artists else "Unknown Artist"
+        track = self.track_from_song(song)
+        return PlaylistInfo(
+            title=song.title,
+            author=artist,
+            cover_url=song.thumbnail,
+            tracks=[track],
+            source_url=track.youtube_url or query,
+            source_type="ytmusic",
+        )
+
+    def search_sources(self, track: TrackMetadata, limit: int = 20) -> List[YTMusicSource]:
+        query = self._query_text(track)
+        results = self.client.search(query, filter="videos", limit=limit)
+        sources: List[YTMusicSource] = []
+        for item in results or []:
+            source = self._source_from_item(item)
+            if source:
+                sources.append(source)
+        return sources
+
+    @classmethod
+    def source_score(cls, track: TrackMetadata, source: YTMusicSource) -> float:
+        title_score = fuzz.token_set_ratio(track.title, source.title)
+        artist_score = 0.0
+        target_artists = [a for a in track.artists if a]
+        source_artists = [a for a in source.artists if a]
+        if target_artists and source_artists:
+            artist_score = max(fuzz.token_set_ratio(a, b) for a in target_artists for b in source_artists)
+
+        score = title_score * 0.55 + artist_score * 0.35
+        if track.duration_seconds > 0 and source.duration_seconds > 0:
+            diff = abs(track.duration_seconds - source.duration_seconds)
+            if diff <= 3:
+                score += 10
+            elif diff <= 10:
+                score += 5
+            elif diff > 30:
+                score -= 15
+
+        if source.video_type == "MUSIC_VIDEO_TYPE_OMV":
+            score += 5
+
+        return max(0.0, min(100.0, score))
+
+    def resolve_sources(self, track: TrackMetadata, limit: int = 20) -> List[tuple[str, float]]:
+        sources = self.search_sources(track, limit=limit)
+        ranked = sorted(
+            ((source.url, self.source_score(track, source)) for source in sources),
+            key=lambda item: item[1],
+            reverse=True,
+        )
+        return ranked

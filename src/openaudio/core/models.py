@@ -3,6 +3,29 @@ from enum import Enum
 from pathlib import Path
 from typing import List, Optional
 
+PLACEHOLDER_ALBUMS = frozenset(
+    {"", "single", "unknown album", "unknown", "n/a", "none"}
+)
+
+
+def is_missing_album(album: Optional[str]) -> bool:
+    """True when an album value is really a placeholder rather than a name."""
+
+    return not album or str(album).strip().casefold() in PLACEHOLDER_ALBUMS
+
+
+def normalize_release_year(value: object) -> Optional[str]:
+    """Extract a plausible four-digit year; reject Spotify's ``0000`` value."""
+
+    text = str(value or "").strip()
+    if len(text) < 4:
+        return None
+    candidate = text[:4]
+    if candidate.isdigit() and 1000 <= int(candidate) <= 2999:
+        return candidate
+    return None
+
+
 class TrackStatus(str, Enum):
     QUEUED = "queued"
     MATCHING = "matching"
@@ -75,6 +98,7 @@ class DownloadOptions:
     save_lrc: bool = False
     embed_cover: bool = True
     overwrite: bool = False
+    fill_missing_metadata: bool = True
     max_retries: int = 3
     rate_limit_delay: float = 1.2
     mobile_mode: bool = False

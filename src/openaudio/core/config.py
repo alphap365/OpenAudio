@@ -10,6 +10,7 @@ CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / 
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 SUPPORTED_FORMATS = ("mp3", "flac", "wav", "opus", "m4a")
+SUPPORTED_SEARCH_SOURCES = ("auto", "spotify", "ytmusic")
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "format": "mp3",
@@ -21,6 +22,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "save_lrc": False,
     "embed_cover": True,
     "overwrite": False,
+    "fill_missing_metadata": True,
+    "search_source": "auto",
     "max_retries": 3,
     "rate_limit_delay": 1.2,
     "mobile_mode": False,
@@ -49,6 +52,11 @@ def _coerce_float(value: Any, default: float, minimum: float | None = None) -> f
         result = max(minimum, result)
     return result
 
+def _coerce_choice(value: Any, default: str, choices: tuple[str, ...]) -> str:
+    text = str(value or "").strip().lower()
+    return text if text in choices else default
+
+
 def load_config() -> Dict[str, Any]:
     if not CONFIG_FILE.exists():
         save_config(DEFAULT_CONFIG)
@@ -59,9 +67,19 @@ def load_config() -> Dict[str, Any]:
             data = json.load(f)
             config = dict(DEFAULT_CONFIG)
             config.update(data)
+            config["search_source"] = _coerce_choice(
+                config.get("search_source"), "auto", SUPPORTED_SEARCH_SOURCES
+            )
             return config
     except Exception:
         return dict(DEFAULT_CONFIG)
+
+
+def get_search_source() -> str:
+    return _coerce_choice(
+        load_config().get("search_source"), "auto", SUPPORTED_SEARCH_SOURCES
+    )
+
 
 def save_config(config: Dict[str, Any]) -> None:
     try:
@@ -103,6 +121,7 @@ def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOpt
         save_lrc=bool(cfg.get("save_lrc", False)),
         embed_cover=bool(cfg.get("embed_cover", True)),
         overwrite=bool(cfg.get("overwrite", False)),
+        fill_missing_metadata=bool(cfg.get("fill_missing_metadata", True)),
         max_retries=_coerce_int(cfg.get("max_retries", 3), 3, minimum=0, maximum=10),
         rate_limit_delay=_coerce_float(cfg.get("rate_limit_delay", 1.2), 1.2, minimum=0.0),
         mobile_mode=bool(cfg.get("mobile_mode", False)),

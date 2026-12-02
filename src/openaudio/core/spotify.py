@@ -1,12 +1,148 @@
 import json
+import logging
 import re
+import threading
+import time
 import urllib.parse
+from collections import OrderedDict
+from contextlib import contextmanager
 from typing import Any, List, Optional, Tuple
 import requests
 
-from openaudio.core.models import PlaylistInfo, TrackMetadata
+from openaudio.core.models import (
+    PlaylistInfo,
+    TrackMetadata,
+    normalize_release_year,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class SpotifyCatalog:
+    """Thread-safe, rate-limited access to the credential-free catalog.
+
+    Downloads run in a thread pool, and several of those threads may need to
+    fill missing metadata at the same time. The unofficial client is shared,
+    cached and throttled so concurrent workers do not hammer Spotify.
+    """
+
+    MIN_INTERVAL = 0.35
+    SEARCH_CACHE_SIZE = 64
+    TRACK_CACHE_SIZE = 128
+
+    _client: Any = None
+    _lock = threading.RLock()
+    _last_call = 0.0
+    _search_cache: "OrderedDict[Tuple[str, int], List[dict]]" = OrderedDict()
+    _track_cache: "OrderedDict[str, dict]" = OrderedDict()
+
+    @classmethod
+    def reset(cls) -> None:
+        with cls._lock:
+            cls._client = None
+            cls._last_call = 0.0
+            cls._search_cache.clear()
+            cls._track_cache.clear()
+
+    @classmethod
+    def _get_client(cls) -> Any:
+        if cls._client is None:
+            from spotipyfree import Spotify
+
+            cls._client = Spotify()
+        return cls._client
+
+    @classmethod
+    def _throttle(cls) -> None:
+        wait = cls.MIN_INTERVAL - (time.monotonic() - cls._last_call)
+        if wait > 0:
+            time.sleep(wait)
+        cls._last_call = time.monotonic()
+
+    @classmethod
+    @contextmanager
+    def session(cls):
+        """Yield the shared client while holding the catalog lock."""
+
+        with cls._lock:
+            client = cls._get_client()
+            cls._throttle()
+            yield client
+
+    @classmethod
+    def search_tracks(cls, query: str, limit: int = 20) -> List[dict]:
+        text = (query or "").strip()
+        if not text:
+            return []
+
+        key = (text.casefold(), limit)
+        with cls._lock:
+            cached = cls._search_cache.get(key)
+            if cached is not None:
+                cls._search_cache.move_to_end(key)
+                return list(cached)
+
+        with cls.session() as client:
+            data = client.search(text)
+
+        items = ((data or {}).get("tracks") or {}).get("items") or []
+        results = [item for item in items[:limit] if isinstance(item, dict)]
+
+        with cls._lock:
+            cls._search_cache[key] = results
+            cls._search_cache.move_to_end(key)
+            while len(cls._search_cache) > cls.SEARCH_CACHE_SIZE:
+                cls._search_cache.popitem(last=False)
+        return list(results)
+
+    @classmethod
+    def track_details(cls, track_id: str) -> dict:
+        """Return the full Spotify track object, with album year and covers.
+
+        Search hits omit the album release date and image list, so enrichment
+        asks for the track once when the search result is not enough.
+        """
+
+        text = (track_id or "").strip()
+        if not text:
+            return {}
+
+        with cls._lock:
+            cached = cls._track_cache.get(text)
+            if cached is not None:
+                cls._track_cache.move_to_end(text)
+                return dict(cached)
+
+        with cls.session() as client:
+            data = client.track(text)
+
+        result = data if isinstance(data, dict) else {}
+        with cls._lock:
+            cls._track_cache[text] = result
+            cls._track_cache.move_to_end(text)
+            while len(cls._track_cache) > cls.TRACK_CACHE_SIZE:
+                cls._track_cache.popitem(last=False)
+        return dict(result)
+
+    @classmethod
+    def merge_track_details(cls, item: dict, details: dict) -> dict:
+        """Merge a full track object into a search hit, keeping both albums."""
+
+        album = item.get("album")
+        album = album if isinstance(album, dict) else {}
+        detail_album = details.get("album")
+        detail_album = detail_album if isinstance(detail_album, dict) else {}
+        merged = {**item, **details}
+        merged["album"] = {**album, **detail_album}
+        merged["external_ids"] = {
+            **(item.get("external_ids") or {}),
+            **(details.get("external_ids") or {}),
+        }
+        return merged
+
 
 class SpotifyExtractor:
+
 
     USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
@@ -59,6 +195,42 @@ class SpotifyExtractor:
         except (TypeError, ValueError):
             return 0.0
 
+    @staticmethod
+    def _first_image(images: Any) -> Optional[str]:
+        if not isinstance(images, list):
+            return None
+        best_url: Optional[str] = None
+        best_area = -1
+        for image in images:
+            if not isinstance(image, dict):
+                continue
+            url = image.get("url")
+            if not url:
+                continue
+            area = (image.get("width") or 0) * (image.get("height") or 0)
+            if area >= best_area:
+                best_area = area
+                best_url = url
+        return best_url
+
+    @classmethod
+    def _artist_names(cls, artists: Any) -> List[str]:
+        names: List[str] = []
+        if not isinstance(artists, list):
+            return names
+        for artist in artists:
+            name: Any = None
+            if isinstance(artist, dict):
+                name = artist.get("name")
+                profile = artist.get("profile")
+                if not name and isinstance(profile, dict):
+                    name = profile.get("name")
+            elif isinstance(artist, str):
+                name = artist
+            if isinstance(name, str) and name and name not in names:
+                names.append(name)
+        return names
+
     @classmethod
     def extract_cover_art(cls, entity: dict) -> Optional[str]:
         if not isinstance(entity, dict):
@@ -110,11 +282,20 @@ class SpotifyExtractor:
         if not entity_type or not entity_id:
             raise ValueError(f"Invalid Spotify link: {url}")
 
+        # Credential-free catalog lookup. This is tried first so the app works
+        # without a Spotify developer account.
+        try:
+            return cls._fetch_via_spotipyfree(entity_type, entity_id, url)
+        except Exception:
+            logger.debug("spotipyfree lookup failed for %s", url, exc_info=True)
+
+        # Official Web API remains available for users who configured
+        # client credentials.
         if client_id and client_secret:
             try:
                 return cls._fetch_via_api(entity_type, entity_id, client_id, client_secret, url)
             except Exception:
-                pass
+                logger.debug("Official Spotify API lookup failed for %s", url, exc_info=True)
 
         return cls._fetch_via_embed(entity_type, entity_id, url)
 
@@ -185,7 +366,11 @@ class SpotifyExtractor:
 
         cover_url = cls.extract_cover_art(entity)
         release_date = entity.get("releaseDate", {})
-        release_year = str(release_date.get("year", "")) if isinstance(release_date, dict) else None
+        release_year = (
+            normalize_release_year(release_date.get("year"))
+            if isinstance(release_date, dict)
+            else None
+        )
 
         track = TrackMetadata(
             title=title,
@@ -435,7 +620,7 @@ class SpotifyExtractor:
         if entity_type != "track":
             raise RuntimeError(
                 f"Could not resolve Spotify {entity_type} metadata for {original_url}. "
-                "Retry later, or set spotify_client_id and spotify_client_secret in the config."
+                "Retry later; Spotify may be rate-limiting anonymous lookups."
             )
 
         track = TrackMetadata(
@@ -456,6 +641,309 @@ class SpotifyExtractor:
             source_url=original_url,
             source_type="spotify_track",
         )
+
+    @classmethod
+    def _track_from_spotipyfree(
+        cls,
+        item: dict,
+        index: int,
+        total: int,
+        fallback_album: str,
+        fallback_artist: str,
+        fallback_cover: Optional[str],
+        original_url: str,
+    ) -> Optional[TrackMetadata]:
+        title = item.get("name") or item.get("title")
+        if not title:
+            return None
+
+        artists = cls._artist_names(item.get("artists")) or [fallback_artist]
+        album = item.get("album")
+        album_obj = album if isinstance(album, dict) else {}
+        album_name = album_obj.get("name") or fallback_album
+        cover_url = (
+            cls._first_image(album_obj.get("images"))
+            or cls.extract_cover_art(album_obj)
+            or fallback_cover
+        )
+        release_date = album_obj.get("release_date")
+        source_id = item.get("id") or item.get("track_id")
+
+        return TrackMetadata(
+            title=str(title),
+            artists=artists,
+            album=str(album_name),
+            album_artist=artists[0],
+            duration_seconds=cls._duration_seconds(item.get("duration_ms")),
+            track_number=item.get("track_number") or index,
+            total_tracks=total,
+            release_year=normalize_release_year(release_date),
+            cover_url=cover_url,
+            source_url=(item.get("external_urls") or {}).get("spotify", original_url),
+            source_id=source_id,
+            source_provider="spotify",
+        )
+
+    @classmethod
+    def _spotipyfree_track(cls, item: dict, original_url: str) -> PlaylistInfo:
+        if not isinstance(item, dict) or not item.get("name"):
+            raise RuntimeError(f"spotipyfree returned no track data for {original_url}")
+        track = cls._track_from_spotipyfree(
+            item,
+            index=1,
+            total=1,
+            fallback_album="Single",
+            fallback_artist="Unknown Artist",
+            fallback_cover=None,
+            original_url=original_url,
+        )
+        if track is None:
+            raise RuntimeError(f"spotipyfree returned an unusable track for {original_url}")
+        return PlaylistInfo(
+            title=track.title,
+            author=track.artists[0] if track.artists else "Spotify",
+            cover_url=track.cover_url,
+            tracks=[track],
+            source_url=original_url,
+            source_type="spotify_track",
+        )
+
+    @classmethod
+    def _spotipyfree_playlist(
+        cls,
+        playlist: dict,
+        items: List[dict],
+        original_url: str,
+    ) -> PlaylistInfo:
+        if not isinstance(playlist, dict):
+            raise RuntimeError(f"spotipyfree returned no playlist data for {original_url}")
+
+        title = playlist.get("name") or "Spotify Playlist"
+        owner = playlist.get("owner")
+        author = owner.get("display_name") if isinstance(owner, dict) else None
+        author = author or "Spotify"
+        cover_url = cls._first_image(playlist.get("images"))
+
+        tracks: List[TrackMetadata] = []
+        for idx, item in enumerate(
+            (entry for entry in items if isinstance(entry, dict)), 1
+        ):
+            raw_track = item.get("track")
+            if not isinstance(raw_track, dict):
+                continue
+            track = cls._track_from_spotipyfree(
+                raw_track,
+                index=idx,
+                total=0,
+                fallback_album=title,
+                fallback_artist=author,
+                fallback_cover=cover_url,
+                original_url=original_url,
+            )
+            if track is not None:
+                tracks.append(track)
+
+        total = len(tracks)
+        for idx, track in enumerate(tracks, 1):
+            track.track_number = idx
+            track.total_tracks = total
+
+        return PlaylistInfo(
+            title=title,
+            author=author,
+            description=playlist.get("description") or "",
+            cover_url=cover_url,
+            tracks=tracks,
+            source_url=original_url,
+            source_type="spotify_playlist",
+        )
+
+    @classmethod
+    def _spotipyfree_album(
+        cls,
+        album: dict,
+        items: List[dict],
+        original_url: str,
+    ) -> PlaylistInfo:
+        if not isinstance(album, dict):
+            raise RuntimeError(f"spotipyfree returned no album data for {original_url}")
+
+        title = album.get("name") or "Spotify Album"
+        artists = cls._artist_names(album.get("artists"))
+        author = artists[0] if artists else "Unknown Artist"
+        cover_url = cls._first_image(album.get("images"))
+        release_date = album.get("release_date")
+        release_year = normalize_release_year(release_date)
+
+        tracks: List[TrackMetadata] = []
+        for idx, item in enumerate(
+            (entry for entry in items if isinstance(entry, dict)), 1
+        ):
+            track = cls._track_from_spotipyfree(
+                item,
+                index=idx,
+                total=0,
+                fallback_album=title,
+                fallback_artist=author,
+                fallback_cover=cover_url,
+                original_url=original_url,
+            )
+            if track is None:
+                continue
+            track.album = title
+            track.album_artist = author
+            if not track.release_year:
+                track.release_year = release_year
+            tracks.append(track)
+
+        total = len(tracks)
+        for idx, track in enumerate(tracks, 1):
+            track.track_number = idx
+            track.total_tracks = total
+
+        return PlaylistInfo(
+            title=title,
+            author=author,
+            description=f"Album by {author}",
+            cover_url=cover_url,
+            tracks=tracks,
+            source_url=original_url,
+            source_type="spotify_album",
+        )
+
+    @classmethod
+    def _spotipyfree_artist(
+        cls,
+        artist: dict,
+        results: List[dict],
+        original_url: str,
+    ) -> PlaylistInfo:
+        if not isinstance(artist, dict):
+            raise RuntimeError(f"spotipyfree returned no artist data for {original_url}")
+
+        name = artist.get("name") or "Spotify Artist"
+        cover_url = cls._first_image(artist.get("images"))
+
+        tracks: List[TrackMetadata] = []
+        seen = set()
+        for item in results:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            names = cls._artist_names(item.get("artists"))
+            if not names or names[0].lower() != name.lower():
+                continue
+            source_id = item.get("id") or item.get("track_id")
+            if source_id in seen:
+                continue
+            track = cls._track_from_spotipyfree(
+                item,
+                index=len(tracks) + 1,
+                total=0,
+                fallback_album=f"{name} - Top Tracks",
+                fallback_artist=name,
+                fallback_cover=cover_url,
+                original_url=original_url,
+            )
+            if track is None:
+                continue
+            if source_id:
+                seen.add(source_id)
+            tracks.append(track)
+            if len(tracks) >= 20:
+                break
+
+        if not tracks:
+            raise RuntimeError(f"No tracks found for Spotify artist '{name}'")
+
+        total = len(tracks)
+        for idx, track in enumerate(tracks, 1):
+            track.track_number = idx
+            track.total_tracks = total
+            track.album_artist = name
+
+        return PlaylistInfo(
+            title=f"{name} - Top Tracks",
+            author=name,
+            description=f"Top tracks for {name}",
+            cover_url=cover_url,
+            tracks=tracks,
+            source_url=original_url,
+            source_type="spotify_artist",
+        )
+
+    @classmethod
+    def _fetch_via_spotipyfree(
+        cls, entity_type: str, entity_id: str, original_url: str
+    ) -> PlaylistInfo:
+        with SpotifyCatalog.session() as sp:
+            if entity_type == "track":
+                return cls._spotipyfree_track(sp.track(entity_id), original_url)
+
+            if entity_type == "playlist":
+                playlist = sp.playlist(entity_id)
+                items = sp.playlist_items(entity_id).get("items", [])
+                return cls._spotipyfree_playlist(playlist, items, original_url)
+
+            if entity_type == "album":
+                album = sp.album(entity_id)
+                items = sp.album_tracks(entity_id).get("items", [])
+                return cls._spotipyfree_album(album, items, original_url)
+
+            if entity_type == "artist":
+                artist = sp.artist(entity_id)
+                results = sp.search(artist.get("name") or entity_id).get("tracks", {}).get("items", [])
+                return cls._spotipyfree_artist(artist, results, original_url)
+
+        raise ValueError(f"Unsupported Spotify entity type: {entity_type}")
+
+    @classmethod
+    def _tracks_from_search(
+        cls, query: str, items: List[dict], limit: int
+    ) -> List[TrackMetadata]:
+        tracks: List[TrackMetadata] = []
+        for item in items:
+            track = cls._track_from_spotipyfree(
+                item,
+                index=len(tracks) + 1,
+                total=0,
+                fallback_album="",
+                fallback_artist="Unknown Artist",
+                fallback_cover=None,
+                original_url=f"https://open.spotify.com/search/{urllib.parse.quote(query)}",
+            )
+            if track is not None:
+                tracks.append(track)
+            if len(tracks) >= limit:
+                break
+
+        total = len(tracks)
+        for idx, track in enumerate(tracks, 1):
+            track.track_number = idx
+            track.total_tracks = total
+        return tracks
+
+    @classmethod
+    def search_tracks(cls, query: str, limit: int = 20) -> PlaylistInfo:
+        items = SpotifyCatalog.search_tracks(query, limit=limit)
+        tracks = cls._tracks_from_search(query, items, limit)
+        if not tracks:
+            raise RuntimeError(f"No Spotify results found for query: '{query}'")
+
+        first = tracks[0]
+        return PlaylistInfo(
+            title=query,
+            author=first.artists[0] if first.artists else "Spotify",
+            cover_url=first.cover_url,
+            tracks=tracks,
+            source_url=f"https://open.spotify.com/search/{urllib.parse.quote(query)}",
+            source_type="spotify_search",
+        )
+
+    @classmethod
+    def search_track(cls, query: str, limit: int = 20) -> PlaylistInfo:
+        playlist = cls.search_tracks(query, limit=limit)
+        playlist.tracks = playlist.tracks[:1]
+        return playlist
 
     @classmethod
     def _fetch_via_api(cls, entity_type: str, entity_id: str, client_id: str, client_secret: str, original_url: str) -> PlaylistInfo:
@@ -485,7 +973,7 @@ class SpotifyExtractor:
                 album=album,
                 album_artist=artists[0] if artists else "Unknown",
                 duration_seconds=duration_sec,
-                release_year=release_date[:4] if release_date else None,
+                release_year=normalize_release_year(release_date),
                 cover_url=cover_url,
                 source_url=original_url,
                 source_id=entity_id,
@@ -539,7 +1027,7 @@ class SpotifyExtractor:
                         duration_seconds=t_dur,
                         track_number=idx,
                         total_tracks=total,
-                        release_year=t_rel[:4] if t_rel else None,
+                        release_year=normalize_release_year(t_rel),
                         cover_url=t_cover,
                         source_url=t.get("external_urls", {}).get("spotify", original_url),
                         source_id=t.get("id"),
@@ -588,7 +1076,7 @@ class SpotifyExtractor:
                         duration_seconds=t_dur,
                         track_number=idx,
                         total_tracks=total,
-                        release_year=release_date[:4] if release_date else None,
+                        release_year=normalize_release_year(release_date),
                         cover_url=cover_url,
                         source_url=t.get("external_urls", {}).get("spotify", original_url),
                         source_id=t.get("id"),

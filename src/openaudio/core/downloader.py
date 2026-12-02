@@ -1,4 +1,3 @@
-import random
 import shutil
 import tempfile
 import time
@@ -169,16 +168,14 @@ class AudioDownloader:
 
                     dest_path.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(generated_file), str(dest_path))
-
-                    if options.rate_limit_delay and options.rate_limit_delay > 0:
-                        delay = options.rate_limit_delay + random.uniform(0.1, 0.4)
-                        time.sleep(delay)
-
                     return dest_path
 
                 except Exception as e:
                     last_err = e
-                    time.sleep(0.5 * profile_idx)
+                    # Only failed attempts back off; successful downloads return
+                    # immediately now that concurrency controls request pacing.
+                    backoff = max(0.5 * profile_idx, min(options.rate_limit_delay, 2.0))
+                    time.sleep(backoff)
         finally:
             shutil.rmtree(str(temp_dir), ignore_errors=True)
 

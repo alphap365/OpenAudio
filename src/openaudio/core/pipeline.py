@@ -1,8 +1,11 @@
+import logging
 from pathlib import Path
-from typing import Callable, Optional
+import threading
+from typing import Callable, Dict, List, Optional
 import yt_dlp
 
 from openaudio.core.downloader import AudioDownloader
+from openaudio.core.enrichment import MetadataEnricher
 from openaudio.core.lyrics import LyricsFetcher
 from openaudio.core.matcher import AudioMatcher
 from openaudio.core.models import (
@@ -16,6 +19,9 @@ from openaudio.core.sequencer import Sequencer
 from openaudio.core.spotify import SpotifyExtractor
 from openaudio.core.tagger import AudioTagger
 from openaudio.core.youtube import YouTubeExtractor
+from openaudio.core.ytmusic import YTMusicResolver
+
+logger = logging.getLogger(__name__)
 
 class DownloadPipeline:
 
@@ -25,6 +31,7 @@ class DownloadPipeline:
         query_or_url: str,
         spotify_client_id: str = "",
         spotify_client_secret: str = "",
+        search_source: str = "auto",
     ) -> PlaylistInfo:
         query = query_or_url.strip()
 
@@ -38,10 +45,100 @@ class DownloadPipeline:
         if YouTubeExtractor.is_youtube_url(query):
             return YouTubeExtractor.get_metadata(query)
 
-        return cls._resolve_search_query(query)
+        return cls._resolve_search_query(query, search_source=search_source)
 
     @classmethod
-    def _resolve_search_query(cls, query: str) -> PlaylistInfo:
+    def _resolve_search_query(
+        cls, query: str, search_source: str = "auto"
+    ) -> PlaylistInfo:
+        source = cls._normalize_search_source(search_source)
+        last_error: Optional[Exception] = None
+
+        for label, search in cls._search_attempts(source):
+            try:
+                return search(query)
+            except Exception as exc:
+                last_error = exc
+                logger.debug("%s search failed for %r", label, query, exc_info=True)
+
+        raise ValueError(f"No search results found for query: '{query}'") from last_error
+
+    @classmethod
+    def search_tracks(
+        cls, query: str, search_source: str = "auto", limit: int = 10
+    ) -> PlaylistInfo:
+        """Return several catalog results for the live search tab."""
+
+        source = cls._normalize_search_source(search_source)
+        last_error: Optional[Exception] = None
+
+        for label, search in cls._search_attempts(source, limit=limit):
+            try:
+                return search(query)
+            except Exception as exc:
+                last_error = exc
+                logger.debug("%s search failed for %r", label, query, exc_info=True)
+
+        raise ValueError(f"No search results found for query: '{query}'") from last_error
+
+    @staticmethod
+    def _normalize_search_source(search_source: str) -> str:
+        source = str(search_source or "auto").strip().lower()
+        return source if source in ("auto", "spotify", "ytmusic") else "auto"
+
+    @classmethod
+    def _search_attempts(cls, source: str, limit: Optional[int] = None):
+        if source == "spotify":
+            return [
+                ("Spotify", lambda q: cls._search_spotify_tracks(q, limit)),
+                ("yt-dlp", lambda q: cls._search_ytdlp_tracks(q, limit)),
+            ]
+        if source == "ytmusic":
+            return [
+                ("YTMusic", lambda q: cls._search_ytmusic_tracks(q, limit)),
+                ("yt-dlp", lambda q: cls._search_ytdlp_tracks(q, limit)),
+            ]
+        return [
+            ("YTMusic", lambda q: cls._search_ytmusic_tracks(q, limit)),
+            ("Spotify", lambda q: cls._search_spotify_tracks(q, limit)),
+            ("yt-dlp", lambda q: cls._search_ytdlp_tracks(q, limit)),
+        ]
+
+    @classmethod
+    def _search_ytmusic_tracks(
+        cls, query: str, limit: Optional[int] = None
+    ) -> PlaylistInfo:
+        resolver = YTMusicResolver()
+        if limit is None:
+            return resolver.resolve_track(query)
+
+        songs = resolver.search_songs(query, limit=limit)
+        if not songs:
+            raise ValueError(f"No YTMusic songs found for query: '{query}'")
+        tracks = [
+            YTMusicResolver.track_from_song(song, index, len(songs))
+            for index, song in enumerate(songs, 1)
+        ]
+        first = tracks[0]
+        return PlaylistInfo(
+            title=query,
+            author=first.artists[0] if first.artists else "Unknown Artist",
+            cover_url=first.cover_url,
+            tracks=tracks,
+            source_url=first.youtube_url or query,
+            source_type="ytmusic_search",
+        )
+
+    @classmethod
+    def _search_spotify_tracks(
+        cls, query: str, limit: Optional[int] = None
+    ) -> PlaylistInfo:
+        if limit is None:
+            return SpotifyExtractor.search_track(query)
+        return SpotifyExtractor.search_tracks(query, limit=limit)
+
+    @classmethod
+    def _search_ytdlp_entries(cls, query: str, limit: int) -> List[dict]:
         ydl_opts = {
             "extract_flat": True,
             "skip_download": True,
@@ -54,54 +151,74 @@ class DownloadPipeline:
                 }
             },
         }
-
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            res = ydl.extract_info(f"ytsearch1:{query}", download=False)
-            if not res or "entries" not in res or not res["entries"]:
-                raise ValueError(f"No search results found for query: '{query}'")
+            res = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+        if not res or "entries" not in res or not res["entries"]:
+            raise ValueError(f"No search results found for query: '{query}'")
+        return [entry for entry in res["entries"] if entry]
 
-            entry = res["entries"][0]
-            title = entry.get("title") or query
-            uploader = entry.get("uploader") or entry.get("channel") or "Unknown Artist"
-            duration = entry.get("duration", 0) or 0
-            thumb = entry.get("thumbnail")
-            vid = entry.get("id")
-            raw_url = entry.get("url") or ""
-            if not raw_url.startswith("http") and vid:
-                raw_url = f"https://www.youtube.com/watch?v={vid}"
-            v_url = raw_url or (f"https://www.youtube.com/watch?v={vid}" if vid else None)
+    @classmethod
+    def _track_from_ytdlp_entry(
+        cls, entry: dict, index: int, total: int, source_provider: str
+    ) -> TrackMetadata:
+        title = entry.get("title") or "Unknown"
+        uploader = entry.get("uploader") or entry.get("channel") or "Unknown Artist"
+        duration = entry.get("duration", 0) or 0
+        thumb = entry.get("thumbnail")
+        vid = entry.get("id")
+        raw_url = entry.get("url") or ""
+        if not raw_url.startswith("http") and vid:
+            raw_url = f"https://www.youtube.com/watch?v={vid}"
+        video_url = raw_url or (
+            f"https://www.youtube.com/watch?v={vid}" if vid else None
+        )
 
-            artist = uploader
-            song_title = title
-            if " - " in title:
-                parts = title.split(" - ", 1)
-                artist = parts[0].strip()
-                song_title = parts[1].strip()
+        artist = uploader
+        song_title = title
+        if " - " in title:
+            parts = title.split(" - ", 1)
+            artist = parts[0].strip()
+            song_title = parts[1].strip()
 
-            track = TrackMetadata(
-                title=song_title,
-                artists=[artist],
-                album="Single",
-                album_artist=artist,
-                duration_seconds=float(duration),
-                track_number=1,
-                total_tracks=1,
-                cover_url=thumb,
-                source_url=v_url or query,
-                source_id=vid,
-                source_provider="search",
-                youtube_id=vid,
-                youtube_url=v_url,
+        return TrackMetadata(
+            title=song_title,
+            artists=[artist],
+            album="Single",
+            album_artist=artist,
+            duration_seconds=float(duration),
+            track_number=index,
+            total_tracks=total,
+            cover_url=thumb,
+            source_url=video_url,
+            source_id=vid,
+            source_provider=source_provider,
+            youtube_id=vid,
+            youtube_url=video_url,
+        )
+
+    @classmethod
+    def _search_ytdlp_tracks(
+        cls, query: str, limit: Optional[int] = None
+    ) -> PlaylistInfo:
+        entries = cls._search_ytdlp_entries(query, limit or 1)
+        tracks = [
+            cls._track_from_ytdlp_entry(
+                entry,
+                index,
+                len(entries),
+                "search" if limit is None else "youtube",
             )
-
-            return PlaylistInfo(
-                title=song_title,
-                author=artist,
-                cover_url=thumb,
-                tracks=[track],
-                source_url=v_url or query,
-                source_type="search",
-            )
+            for index, entry in enumerate(entries, 1)
+        ]
+        first = tracks[0]
+        return PlaylistInfo(
+            title=first.title,
+            author=first.primary_artist,
+            cover_url=first.cover_url,
+            tracks=tracks if limit is not None else tracks[:1],
+            source_url=first.youtube_url or query,
+            source_type="search",
+        )
 
     @classmethod
     def process_track(
@@ -113,6 +230,19 @@ class DownloadPipeline:
         index: int = 1,
         progress_callback: Optional[Callable[[DownloadProgress], None]] = None,
     ) -> Path:
+        # A pending row chosen from a multi-result search is downloaded on its
+        # own, so its album position from the result list must not leak into the
+        # file tags as e.g. "3/10".
+        if total_tracks == 1:
+            track.total_tracks = 1
+            track.track_number = 1
+
+        MetadataEnricher.enrich(
+            track,
+            enabled=getattr(options, "fill_missing_metadata", True),
+            deep=total_tracks <= 1,
+        )
+
         dest_path = Sequencer.get_destination_path(
             track,
             options,
@@ -167,6 +297,22 @@ class DownloadPipeline:
         if not candidates:
             raise RuntimeError(f"No audio candidates found on YouTube for '{track.artist_str} - {track.title}'")
 
+        # Lyrics are an independent network lookup. Start them now that the
+        # metadata is fully resolved, so the request overlaps the audio download
+        # instead of adding its full latency afterwards.
+        lyrics_holder: Dict[str, tuple] = {}
+        lyrics_thread: Optional[threading.Thread] = None
+        if options.fetch_lyrics:
+            def fetch_lyrics() -> None:
+                lyrics_holder["value"] = LyricsFetcher.fetch_lyrics(track)
+
+            lyrics_thread = threading.Thread(
+                target=fetch_lyrics,
+                name="openaudio-lyrics",
+                daemon=True,
+            )
+            lyrics_thread.start()
+
         download_succeeded = False
         last_error = None
         for candidate_url, score in candidates[:5]:
@@ -198,7 +344,10 @@ class DownloadPipeline:
 
         plain_lyrics = None
         if options.fetch_lyrics:
-            plain_lyrics, synced_lyrics = LyricsFetcher.fetch_lyrics(track)
+            if lyrics_thread is not None:
+                # The fetch has had the whole matching/download window to finish.
+                lyrics_thread.join(timeout=8)
+            plain_lyrics, synced_lyrics = lyrics_holder.get("value", (None, None))
             if synced_lyrics and options.save_lrc:
                 LyricsFetcher.save_lrc_file(synced_lyrics, dest_path)
 

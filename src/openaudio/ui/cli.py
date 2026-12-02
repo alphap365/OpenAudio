@@ -58,6 +58,7 @@ def execute_download(
     options: DownloadOptions,
     is_batch: bool = False,
     mobile: bool = False,
+    search_source: str = "",
 ) -> int:
     ui = DownloadUI(is_mobile=options.mobile_mode or mobile)
     mobile_ui = MobileUI()
@@ -73,6 +74,7 @@ def execute_download(
     cfg = load_config()
     sp_id = cfg.get("spotify_client_id", "")
     sp_secret = cfg.get("spotify_client_secret", "")
+    source = search_source or cfg.get("search_source", "auto")
 
     with console.status("[bold white]Fetching metadata...[/bold white]", spinner="dots"):
         try:
@@ -80,6 +82,7 @@ def execute_download(
                 query_or_url,
                 spotify_client_id=sp_id,
                 spotify_client_secret=sp_secret,
+                search_source=source,
             )
         except Exception as e:
             ui.display_error_popup(

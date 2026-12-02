@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from openaudio import __version__
-from openaudio.core.config import get_download_options
+from openaudio.core.config import get_download_options, get_search_source
 from openaudio.ui.cli import execute_download, run_diagnostics
 from openaudio.ui.mobile import MobileTUI
 from openaudio.ui.progress import DownloadUI
@@ -97,6 +97,19 @@ def parse_args():
         help="Search for a song and download the best match",
     )
     parser.add_argument(
+        "--search-source",
+        choices=["auto", "spotify", "ytmusic"],
+        default=None,
+        help="Catalog used for typed searches (default: auto)",
+    )
+    parser.add_argument(
+        "--no-fill-metadata",
+        dest="fill_missing_metadata",
+        action="store_false",
+        default=None,
+        help="Do not fill missing album/year/cover metadata from Spotify",
+    )
+    parser.add_argument(
         "--mobile",
         "--simple",
         dest="mobile",
@@ -166,11 +179,15 @@ def main():
         "overwrite": args.overwrite,
         "mobile_mode": True if (args.mobile or is_narrow_screen()) else None,
         "concurrent_downloads": args.concurrent_downloads,
+        "fill_missing_metadata": args.fill_missing_metadata,
     }
     options = get_download_options(overrides)
+    search_source = args.search_source or get_search_source()
 
     if args.search:
-        code = execute_download(args.search, options, mobile=args.mobile)
+        code = execute_download(
+            args.search, options, mobile=args.mobile, search_source=search_source
+        )
         sys.exit(code)
 
     if args.batch:
@@ -186,12 +203,26 @@ def main():
 
         exit_code = 0
         for u in urls:
-            if execute_download(u, options, is_batch=True, mobile=args.mobile) != 0:
+            if (
+                execute_download(
+                    u,
+                    options,
+                    is_batch=True,
+                    mobile=args.mobile,
+                    search_source=search_source,
+                )
+                != 0
+            ):
                 exit_code = 1
         sys.exit(exit_code)
 
     if args.url_or_query:
-        code = execute_download(args.url_or_query, options, mobile=args.mobile)
+        code = execute_download(
+            args.url_or_query,
+            options,
+            mobile=args.mobile,
+            search_source=search_source,
+        )
         sys.exit(code)
 
 if __name__ == "__main__":
