@@ -4,7 +4,7 @@
 
 Open-Source Music Aggregator for Spotify, YouTube, and YouTube Music. Downloads songs, albums, and playlists with embedded cover art and lyrics. Available for Linux, Windows, MacOS and Android (Termux)
 
-[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/alphap365/openaudio)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/alphap365/openaudio?style=social)](https://github.com/alphap365/openaudio/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/alphap365/openaudio)](https://github.com/alphap365/openaudio/commits/main)
@@ -20,6 +20,7 @@ Open-Source Music Aggregator for Spotify, YouTube, and YouTube Music. Downloads 
 - [Architecture](docs/architecture.md)
 - [Components](docs/components.md)
 - [Repository script usage](docs/scripts.md)
+- [Changelog](docs/CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 
@@ -66,7 +67,7 @@ uv run openaudio
 Key shortcuts inside the app:
 - `1` : Download tab
 - `2` : Live Search & Discover tab (searches live as you type)
-- `3` : Settings tab (formats, bitrates, lyrics, output path)
+- `3` : Settings tab (formats, bitrates, lyrics, search catalog, output path)
 - `Ctrl + C` : Quit
 
 #### 2. Command Line Examples
@@ -131,6 +132,8 @@ uv run openaudio --check
 | `--no-lyrics` | | Skip fetching and embedding lyrics | `false` |
 | `--batch` | | Path to text file with links/queries | `none` |
 | `--search` | | Search query to download best match | `none` |
+| `--search-source` | | Search catalog for typed queries: `auto`, `spotify`, `ytmusic` | `auto` |
+| `--no-fill-metadata` | | Do not fill missing album/year/cover from Spotify | `false` |
 | `--mobile` | | Simple prompt menu for mobile Termux | Auto-detected |
 | `--overwrite` | | Force overwrite existing files | `false` |
 | `--interactive`| `-i` | Force full-screen TUI | `false` |
@@ -166,17 +169,21 @@ Example `config.json`:
   "embed_cover": true,
   "overwrite": false,
   "max_retries": 3,
-  "rate_limit_delay": 1.2
+  "rate_limit_delay": 1.2,
+  "fill_missing_metadata": true,
+  "search_source": "auto"
 }
 ```
 
-You can also change these settings interactively through the Settings tab (`[3]`) in the desktop app or the Settings menu in mobile mode.
+`search_source` controls where typed searches look for songs: `auto`, `spotify`, or `ytmusic`. Pasted links always use their own service, and audio always comes from YouTube. With `fill_missing_metadata` enabled, Spotify fills blank album, release year, cover art and, when available, ISRC.
+
+You can also change these settings interactively through the Settings tab (`[3]`) in the desktop app. The mobile Settings menu covers the basic format, output, lyrics, and concurrency options.
 
 ---
 
 ### Requirements
 
-- **Python**: 3.13 or newer
+- **Python**: 3.10 or newer
 - **FFmpeg**: Required for audio conversion and metadata embedding
 
 Installing FFmpeg:

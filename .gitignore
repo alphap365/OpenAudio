@@ -19,10 +19,9 @@ build/
 graphify-out/
 graphify/
 
-.gitignore
-
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
 
 .patches/
+.vscode/
