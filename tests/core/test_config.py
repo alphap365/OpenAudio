@@ -55,3 +55,43 @@ def test_get_download_options_falls_back_for_invalid_values(monkeypatch):
     assert options.max_retries == 3
     assert options.concurrent_downloads == 3
     assert options.output_dir == config.get_default_music_dir()
+
+
+def test_load_config_normalizes_search_source(config_file):
+    config_file.write_text(json.dumps({"search_source": "SPOTIFY"}), encoding="utf-8")
+
+    assert config.load_config()["search_source"] == "spotify"
+
+
+def test_load_config_rejects_unknown_search_source(config_file):
+    config_file.write_text(
+        json.dumps({"search_source": "musicbrainz"}), encoding="utf-8"
+    )
+
+    assert config.load_config()["search_source"] == "auto"
+
+
+def test_get_search_source_reads_config(monkeypatch):
+    monkeypatch.setattr(
+        config, "load_config", lambda: {"search_source": "ytmusic"}
+    )
+
+    assert config.get_search_source() == "ytmusic"
+
+
+def test_get_search_source_falls_back_for_invalid_value(monkeypatch):
+    monkeypatch.setattr(
+        config, "load_config", lambda: {"search_source": "bogus"}
+    )
+
+    assert config.get_search_source() == "auto"
+
+
+def test_get_download_options_reads_fill_missing_metadata(monkeypatch):
+    monkeypatch.setattr(
+        config,
+        "load_config",
+        lambda: {**config.DEFAULT_CONFIG, "fill_missing_metadata": False},
+    )
+
+    assert config.get_download_options().fill_missing_metadata is False
