@@ -72,6 +72,23 @@ def test_download_moves_converted_audio_to_destination(tmp_path, fake_youtube, t
     assert destination.stat().st_size == 200_000
 
 
+@pytest.mark.parametrize("audio_format", ("mp3", "flac", "wav", "opus", "m4a"))
+def test_download_uses_requested_format_and_extension(
+    tmp_path, fake_youtube, track, audio_format
+):
+    fake_youtube.extension = audio_format
+    options = DownloadOptions(format=audio_format)
+    destination = tmp_path / f"001 - Song - Artist.{audio_format}"
+
+    result = downloader.AudioDownloader.download_audio(
+        track, destination, options
+    )
+
+    assert result == destination
+    assert destination.exists()
+    assert fake_youtube.captured_opts["postprocessors"][0]["preferredcodec"] == audio_format
+
+
 def test_download_uses_maximum_bitrate_for_best_alias(tmp_path, fake_youtube, track):
     options = DownloadOptions(format="mp3", bitrate="best")
 

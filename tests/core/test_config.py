@@ -34,6 +34,19 @@ def test_get_download_options_applies_overrides_and_clamps_concurrency(
     assert options.concurrent_downloads == 5
 
 
+def test_get_download_options_migrates_legacy_default_filename(monkeypatch):
+    monkeypatch.setattr(
+        config,
+        "load_config",
+        lambda: {
+            **config.DEFAULT_CONFIG,
+            "naming_template": config.LEGACY_DEFAULT_NAMING_TEMPLATE,
+        },
+    )
+
+    assert config.get_download_options().naming_template == "{title}"
+
+
 def test_get_download_options_falls_back_for_invalid_values(monkeypatch):
     monkeypatch.setattr(
         config,

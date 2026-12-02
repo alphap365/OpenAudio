@@ -1,7 +1,13 @@
 import pytest
 
-from openaudio.core.models import DownloadOptions, PlaylistInfo, TrackMetadata
+from openaudio.core.models import (
+    DownloadOptions,
+    PlaylistInfo,
+    TrackMetadata,
+    TrackStatus,
+)
 from openaudio.core.pipeline import DownloadPipeline
+from openaudio.core.sequencer import FilenameCollisionCoordinator
 
 
 def test_resolve_search_query_prefers_ytmusic(monkeypatch):
@@ -209,3 +215,151 @@ def test_resolve_input_forwards_search_source(monkeypatch):
 
     assert result is expected
     assert calls == ["spotify"]
+
+
+def test_process_track_duplicates_same_title_when_user_chooses_duplicate(
+    monkeypatch, tmp_path
+):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    tracks = [
+        TrackMetadata(
+            title="Track",
+            artists=[artist],
+            source_provider="youtube",
+            youtube_url=f"https://www.youtube.com/watch?v={video_id}",
+        )
+        for artist, video_id in (
+            ("First Artist", "first1234567"),
+            ("Second Artist", "second12345"),
+        )
+    ]
+
+    def fake_download(cls, track, dest_path, options, **kwargs):
+        dest_path.write_bytes(b"a" * 100_001)
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+    coordinator = FilenameCollisionCoordinator()
+    prompted_replace_options = []
+
+    def ask(path, allow_replace):
+        prompted_replace_options.append(allow_replace)
+        return "duplicate"
+
+    destinations = [
+        DownloadPipeline.process_track(
+            track,
+            options,
+            total_tracks=2,
+            index=index,
+            collision_coordinator=coordinator,
+            collision_prompt=ask,
+        )
+        for index, track in enumerate(tracks, 1)
+    ]
+
+    assert [path.name for path in destinations] == [
+        "Track.mp3",
+        "Track (2).mp3",
+    ]
+    assert all(path.exists() for path in destinations)
+    assert prompted_replace_options == [False]
+
+
+def test_process_track_replaces_existing_file_when_user_chooses_replace(
+    monkeypatch, tmp_path
+):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        overwrite=True,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    track = TrackMetadata(
+        title="Track",
+        artists=["Artist"],
+        source_provider="youtube",
+        youtube_url="https://www.youtube.com/watch?v=track1234567",
+    )
+    destination = tmp_path / "Track.mp3"
+    destination.write_bytes(b"old audio" * 12_000)
+
+    def fake_download(cls, track, dest_path, options, **kwargs):
+        assert dest_path == destination
+        dest_path.write_bytes(b"replacement audio" * 8_000)
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+    prompt_calls = []
+
+    result = DownloadPipeline.process_track(
+        track,
+        options,
+        collision_coordinator=FilenameCollisionCoordinator(),
+        collision_prompt=lambda path, allow_replace: (
+            prompt_calls.append((path, allow_replace)) or "replace"
+        ),
+    )
+
+    assert result == destination
+    assert prompt_calls == [(destination, True)]
+    assert destination.read_bytes().startswith(b"replacement audio")
+
+
+def test_process_track_skip_collision_does_not_download(monkeypatch, tmp_path):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    destination = tmp_path / "Track.mp3"
+    destination.write_bytes(b"a" * 100_001)
+    statuses = []
+
+    def fail_download(*args, **kwargs):
+        raise AssertionError("a skipped track must not download")
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        fail_download,
+    )
+    result = DownloadPipeline.process_track(
+        track,
+        options,
+        collision_coordinator=FilenameCollisionCoordinator(),
+        collision_prompt=lambda path, allow_replace: "skip",
+        progress_callback=lambda progress: statuses.append(progress.status),
+    )
+
+    assert result == destination
+    assert statuses == [TrackStatus.SKIPPED]
