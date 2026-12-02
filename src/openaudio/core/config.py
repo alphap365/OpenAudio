@@ -11,13 +11,14 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 
 SUPPORTED_FORMATS = ("mp3", "flac", "wav", "opus", "m4a")
 SUPPORTED_SEARCH_SOURCES = ("auto", "spotify", "ytmusic")
+LEGACY_DEFAULT_NAMING_TEMPLATE = "{index:03d} - {title} - {artist}"
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "format": "mp3",
     "bitrate": "320k",
     "output_dir": str(get_default_music_dir()),
     "sequential_naming": True,
-    "naming_template": "{index:03d} - {title} - {artist}",
+    "naming_template": "{title}",
     "fetch_lyrics": True,
     "save_lrc": False,
     "embed_cover": True,
@@ -108,7 +109,11 @@ def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOpt
         fmt = "mp3"
 
     template = cfg.get("naming_template")
-    if not isinstance(template, str) or not template.strip():
+    if (
+        not isinstance(template, str)
+        or not template.strip()
+        or template == LEGACY_DEFAULT_NAMING_TEMPLATE
+    ):
         template = DEFAULT_CONFIG["naming_template"]
 
     return DownloadOptions(

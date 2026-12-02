@@ -15,7 +15,7 @@ from openaudio.core.models import (
     TrackMetadata,
     TrackStatus,
 )
-from openaudio.core.sequencer import Sequencer
+from openaudio.core.sequencer import FilenameCollisionCoordinator, Sequencer
 from openaudio.core.spotify import SpotifyExtractor
 from openaudio.core.tagger import AudioTagger
 from openaudio.core.youtube import YouTubeExtractor
@@ -229,6 +229,8 @@ class DownloadPipeline:
         total_tracks: int = 1,
         index: int = 1,
         progress_callback: Optional[Callable[[DownloadProgress], None]] = None,
+        collision_coordinator: Optional[FilenameCollisionCoordinator] = None,
+        collision_prompt: Optional[Callable[[Path, bool], str]] = None,
     ) -> Path:
         # A pending row chosen from a multi-result search is downloaded on its
         # own, so its album position from the result list must not leak into the
@@ -257,7 +259,27 @@ class DownloadPipeline:
             except Exception:
                 pass
 
-        if dest_path.exists() and not options.overwrite and dest_path.stat().st_size >= 100_000:
+        if collision_coordinator:
+            if collision_prompt is None:
+                raise ValueError("A collision prompt is required with a coordinator")
+            reserved_path = collision_coordinator.reserve(
+                dest_path, options.overwrite, collision_prompt
+            )
+            if reserved_path is None:
+                if progress_callback:
+                    progress_callback(
+                        DownloadProgress(
+                            current_track_idx=index,
+                            total_tracks=total_tracks,
+                            track_title=track.title,
+                            status=TrackStatus.SKIPPED,
+                            download_percent=100.0,
+                            output_path=dest_path,
+                        )
+                    )
+                return dest_path
+            dest_path = reserved_path
+        elif dest_path.exists() and not options.overwrite and dest_path.stat().st_size >= 100_000:
             if progress_callback:
                 progress_callback(
                     DownloadProgress(
@@ -271,9 +293,33 @@ class DownloadPipeline:
                 )
             return dest_path
 
-        # Remember whether a complete file was already on disk. When overwriting,
-        # a failed attempt must not delete the user's existing download.
         preexisting_dest = dest_path.exists()
+        try:
+            return cls._process_track_to_destination(
+                track,
+                options,
+                dest_path,
+                preexisting_dest,
+                total_tracks,
+                index,
+                progress_callback,
+            )
+        finally:
+            if collision_coordinator:
+                collision_coordinator.release(dest_path)
+
+    @classmethod
+    def _process_track_to_destination(
+        cls,
+        track: TrackMetadata,
+        options: DownloadOptions,
+        dest_path: Path,
+        preexisting_dest: bool,
+        total_tracks: int,
+        index: int,
+        progress_callback: Optional[Callable[[DownloadProgress], None]],
+    ) -> Path:
+        # A failed overwrite must not delete a complete file that was already on disk.
 
         if progress_callback:
             progress_callback(

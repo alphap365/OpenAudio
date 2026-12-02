@@ -1,4 +1,5 @@
 import base64
+import logging
 import subprocess
 import tempfile
 from pathlib import Path
@@ -21,8 +22,12 @@ from mutagen.id3 import (
 )
 from mutagen.mp4 import MP4, MP4Cover
 from mutagen.oggopus import OggOpus
+from mutagen.oggvorbis import OggVorbis
 
 from openaudio.core.models import TrackMetadata
+
+logger = logging.getLogger(__name__)
+
 
 class AudioTagger:
 
@@ -50,14 +55,22 @@ class AudioTagger:
                 cls._tag_mp3(file_path, track, art_bytes, mime_type, lyrics)
             elif ext == ".flac":
                 cls._tag_flac(file_path, track, art_bytes, mime_type, lyrics)
-            elif ext in (".opus", ".ogg"):
+            elif ext == ".opus":
                 cls._tag_opus(file_path, track, art_bytes, mime_type, lyrics)
-            elif ext in (".m4a", ".aac"):
+            elif ext == ".ogg":
+                cls._tag_ogg(file_path, track, art_bytes, mime_type, lyrics)
+            elif ext == ".aac":
+                cls._tag_mp3(file_path, track, art_bytes, mime_type, lyrics)
+            elif ext == ".m4a":
                 cls._tag_m4a(file_path, track, art_bytes, mime_type, lyrics)
             elif ext == ".wav":
                 cls._tag_wav(file_path, track, art_bytes, mime_type, lyrics)
+            else:
+                logger.warning("Unsupported audio format: %s", ext or "<none>")
+                return False
             return True
-        except Exception:
+        except Exception as exc:
+            logger.error("Failed to tag %s: %s", file_path, exc, exc_info=True)
             return False
 
     @staticmethod
@@ -172,14 +185,22 @@ class AudioTagger:
         audio["tracknumber"] = [str(track.track_number)]
         if track.total_tracks:
             audio["tracktotal"] = [str(track.total_tracks)]
+        if track.disc_number:
+            audio["discnumber"] = [str(track.disc_number)]
         if track.release_year:
             audio["date"] = [str(track.release_year)]
+        else:
+            audio.pop("date", None)
         if track.genre:
             audio["genre"] = [track.genre]
+        else:
+            audio.pop("genre", None)
 
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
             audio["lyrics"] = [song_lyrics]
+        else:
+            audio.pop("lyrics", None)
 
         if art:
             pic = Picture()
@@ -189,6 +210,8 @@ class AudioTagger:
             pic.desc = "Cover"
             audio.clear_pictures()
             audio.add_picture(pic)
+        else:
+            audio.clear_pictures()
 
         audio.save()
 
@@ -202,14 +225,22 @@ class AudioTagger:
         audio["tracknumber"] = [str(track.track_number)]
         if track.total_tracks:
             audio["tracktotal"] = [str(track.total_tracks)]
+        if track.disc_number:
+            audio["discnumber"] = [str(track.disc_number)]
         if track.release_year:
             audio["date"] = [str(track.release_year)]
+        else:
+            audio.pop("date", None)
         if track.genre:
             audio["genre"] = [track.genre]
+        else:
+            audio.pop("genre", None)
 
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
             audio["lyrics"] = [song_lyrics]
+        else:
+            audio.pop("lyrics", None)
 
         if art:
             pic = Picture()
@@ -219,6 +250,48 @@ class AudioTagger:
             pic.desc = "Cover"
             encoded_pic = base64.b64encode(pic.write()).decode("ascii")
             audio["metadata_block_picture"] = [encoded_pic]
+        else:
+            audio.pop("metadata_block_picture", None)
+
+        audio.save()
+
+    @classmethod
+    def _tag_ogg(cls, path: Path, track: TrackMetadata, art: Optional[bytes], mime: str, lyrics: Optional[str]):
+        audio = OggVorbis(path)
+        audio["title"] = [track.title]
+        audio["artist"] = track.artists if track.artists else [track.primary_artist]
+        audio["album"] = [track.album]
+        audio["albumartist"] = [track.album_artist or track.primary_artist]
+        audio["tracknumber"] = [str(track.track_number)]
+        if track.total_tracks:
+            audio["tracktotal"] = [str(track.total_tracks)]
+        if track.disc_number:
+            audio["discnumber"] = [str(track.disc_number)]
+        if track.release_year:
+            audio["date"] = [str(track.release_year)]
+        else:
+            audio.pop("date", None)
+        if track.genre:
+            audio["genre"] = [track.genre]
+        else:
+            audio.pop("genre", None)
+
+        song_lyrics = lyrics or track.lyrics
+        if song_lyrics:
+            audio["lyrics"] = [song_lyrics]
+        else:
+            audio.pop("lyrics", None)
+
+        if art:
+            pic = Picture()
+            pic.data = art
+            pic.type = 3
+            pic.mime = mime
+            pic.desc = "Cover"
+            encoded_pic = base64.b64encode(pic.write()).decode("ascii")
+            audio["metadata_block_picture"] = [encoded_pic]
+        else:
+            audio.pop("metadata_block_picture", None)
 
         audio.save()
 
@@ -230,21 +303,31 @@ class AudioTagger:
         audio["\xa9alb"] = [track.album]
         audio["aART"] = [track.album_artist or track.primary_artist]
         audio["trkn"] = [(track.track_number, track.total_tracks or 1)]
+        if track.disc_number:
+            audio["disk"] = [(track.disc_number, 1)]
 
         if track.release_year:
             audio["\xa9day"] = [str(track.release_year)]
+        else:
+            audio.pop("\xa9day", None)
         if track.genre:
             audio["\xa9gen"] = [track.genre]
+        else:
+            audio.pop("\xa9gen", None)
 
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
             audio["\xa9lyr"] = [song_lyrics]
+        else:
+            audio.pop("\xa9lyr", None)
 
         if art:
             image_format = (
                 MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
             )
             audio["covr"] = [MP4Cover(art, imageformat=image_format)]
+        else:
+            audio.pop("covr", None)
 
         audio.save()
 
@@ -269,11 +352,25 @@ class AudioTagger:
 
         if track.release_year:
             tags.setall("TDRC", [TDRC(encoding=1, text=str(track.release_year))])
+        else:
+            tags.delall("TDRC")
+        if track.genre:
+            tags.setall("TCON", [TCON(encoding=1, text=track.genre)])
+        else:
+            tags.delall("TCON")
+        if track.disc_number:
+            tags.setall("TPOS", [TPOS(encoding=1, text=str(track.disc_number))])
+        else:
+            tags.delall("TPOS")
 
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
             tags.setall("USLT", [USLT(encoding=1, lang="eng", desc="", text=song_lyrics)])
+        else:
+            tags.delall("USLT")
 
         if art:
             tags.setall("APIC", [APIC(encoding=1, mime=mime, type=3, desc="Cover", data=art)])
+        else:
+            tags.delall("APIC")
         audio.save()

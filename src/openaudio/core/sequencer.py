@@ -1,9 +1,67 @@
+import threading
 from pathlib import Path
+from typing import Callable, Optional
 
 from openaudio.core.models import DownloadOptions, TrackMetadata
 from openaudio.utils.formatting import pad_number, sanitize_filename
 
-DEFAULT_TEMPLATE = "{index:03d} - {title} - {artist}"
+DEFAULT_TEMPLATE = "{title}"
+
+
+class FilenameCollisionCoordinator:
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self._reserved: set[str] = set()
+        self._active: set[str] = set()
+
+    @staticmethod
+    def _key(path: Path) -> str:
+        return str(path.resolve()).casefold()
+
+    def _duplicate_path(self, path: Path) -> Path:
+        duplicate_number = 2
+        while True:
+            candidate = path.with_name(
+                f"{path.stem} ({duplicate_number}){path.suffix}"
+            )
+            key = self._key(candidate)
+            if key not in self._reserved and not candidate.exists():
+                return candidate
+            duplicate_number += 1
+
+    def reserve(
+        self,
+        path: Path,
+        overwrite: bool,
+        ask: Callable[[Path, bool], str],
+    ) -> Optional[Path]:
+        with self._condition:
+            key = self._key(path)
+            while key in self._active:
+                self._condition.wait()
+
+            if path.exists() or key in self._reserved:
+                action = ask(path, overwrite)
+                if action == "skip":
+                    return None
+                if action == "duplicate":
+                    path = self._duplicate_path(path)
+                elif action != "replace" or not overwrite:
+                    raise ValueError(f"Invalid filename collision action: {action}")
+
+            key = self._key(path)
+            self._reserved.add(key)
+            self._active.add(key)
+            return path
+
+    def release(self, path: Path) -> None:
+        with self._condition:
+            key = self._key(path)
+            if key not in self._active:
+                raise RuntimeError(f"Filename reservation is not active: {path}")
+            self._active.remove(key)
+            self._condition.notify_all()
+
 
 class Sequencer:
 
@@ -15,14 +73,14 @@ class Sequencer:
         total_tracks: int = 1,
         index: int = 1,
     ) -> str:
-        artist_clean = sanitize_filename(track.primary_artist)
+        artist_clean = sanitize_filename(track.artist_str)
         title_clean = sanitize_filename(track.title)
         album_clean = sanitize_filename(track.album)
         padded_idx = pad_number(index, total_tracks, min_digits=3)
-        fallback = f"{padded_idx} - {title_clean} - {artist_clean}"
+        fallback = title_clean
 
         if not options.sequential_naming:
-            return f"{title_clean} - {artist_clean}"
+            return title_clean
 
         template = options.naming_template or DEFAULT_TEMPLATE
         try:

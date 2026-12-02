@@ -1,14 +1,16 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence
 
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Center, Horizontal, Vertical
+from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
     DataTable,
@@ -24,6 +26,7 @@ from openaudio import __version__
 from openaudio.core.config import get_download_options, load_config, save_config
 from openaudio.core.models import DownloadProgress, PlaylistInfo
 from openaudio.core.pipeline import DownloadPipeline
+from openaudio.core.sequencer import FilenameCollisionCoordinator
 from openaudio.utils.formatting import format_duration
 from openaudio.utils.system import (
     get_default_music_dir,
@@ -41,6 +44,120 @@ BANNER_BLOCK = """
     ░ ░              ░  ░         ░       ░  ░   ░        ░     ░      ░ ░  
                                                         ░                   
 """
+
+
+@dataclass(frozen=True)
+class DialogAction:
+    value: str
+    label: str
+
+
+class ActionDialog(ModalScreen[Optional[str]]):
+    CSS = """
+    .action-dialog-screen {
+        align: center middle;
+        background: #000000 80%;
+    }
+
+    .action-dialog {
+        width: 70;
+        max-width: 90%;
+        height: auto;
+        border: solid #ffffff;
+        background: #000000;
+        padding: 1 2;
+    }
+
+    .dialog-title {
+        width: 100%;
+        text-style: bold;
+        text-align: center;
+        margin-bottom: 1;
+    }
+
+    .dialog-message {
+        width: 100%;
+        text-align: center;
+        margin-bottom: 1;
+    }
+
+    .dialog-actions {
+        align: center middle;
+        width: 100%;
+        height: 3;
+    }
+
+    .dialog-action-button {
+        width: 1fr;
+        min-width: 12;
+        margin: 0 1;
+    }
+    """
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
+
+    def __init__(
+        self,
+        title: str,
+        message: str,
+        actions: Sequence[DialogAction],
+        cancel_value: Optional[str] = None,
+    ) -> None:
+        if not actions:
+            raise ValueError("An action dialog requires at least one action")
+        action_values = [action.value for action in actions]
+        if len(set(action_values)) != len(action_values):
+            raise ValueError("Dialog action values must be unique")
+        if cancel_value is not None and cancel_value not in action_values:
+            raise ValueError("The cancel value must match a dialog action")
+
+        super().__init__(classes="action-dialog-screen")
+        self.title_text = title
+        self.message = message
+        self.actions = tuple(actions)
+        self.cancel_value = cancel_value
+        self._button_actions = {
+            f"dialog-action-{index}": action.value
+            for index, action in enumerate(self.actions)
+        }
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="action-dialog"):
+            yield Static(Text(self.title_text), classes="dialog-title")
+            yield Static(Text(self.message), classes="dialog-message")
+            with Horizontal(classes="dialog-actions"):
+                for index, action in enumerate(self.actions):
+                    yield Button(
+                        action.label.upper(),
+                        id=f"dialog-action-{index}",
+                        classes="dialog-action-button",
+                    )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        action = self._button_actions.get(event.button.id)
+        if action is not None:
+            self.dismiss(action)
+
+    def action_cancel(self) -> None:
+        if self.cancel_value is not None:
+            self.dismiss(self.cancel_value)
+
+
+class FilenameConflictScreen(ActionDialog):
+    def __init__(self, path_name: str, allow_replace: bool) -> None:
+        actions = [
+            DialogAction("skip", "Skip"),
+            DialogAction("duplicate", "Duplicate"),
+        ]
+        if allow_replace:
+            actions.append(DialogAction("replace", "Replace"))
+        super().__init__(
+            title="Filename conflict",
+            message=f"'{path_name}' is already in use.\nChoose what to do:",
+            actions=actions,
+            cancel_value="skip",
+        )
+
 
 class OpenAudioApp(App):
 
@@ -73,7 +190,9 @@ class OpenAudioApp(App):
     
     .top-tab-bar {
         align: center middle;
-        height: 3;
+        height: 5;
+        min-height: 5;
+        max-height: 5;
         width: 100%;
         padding: 0 1;
         background: #000000;
@@ -81,14 +200,21 @@ class OpenAudioApp(App):
     }
 
     .tab-btn {
-        margin: 0 2;
-        padding: 0 2;
+        width: 1fr;
+        max-width: 30;
+        min-width: 0;
+        height: 3;
+        min-height: 3;
+        max-height: 3;
+        margin: 0 1;
+        padding: 0 1;
         background: #000000;
         color: #737373;
         border: solid #333333;
         text-style: bold;
-        min-width: 26;
         text-align: center;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
 
     .tab-btn:hover {
@@ -104,14 +230,21 @@ class OpenAudioApp(App):
     }
 
     .tab-btn-active {
-        margin: 0 2;
-        padding: 0 2;
+        width: 1fr;
+        max-width: 30;
+        min-width: 0;
+        height: 3;
+        min-height: 3;
+        max-height: 3;
+        margin: 0 1;
+        padding: 0 1;
         background: #ffffff;
         color: #000000;
         border: solid #ffffff;
         text-style: bold;
-        min-width: 26;
         text-align: center;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
 
     .tab-btn-active:hover {
@@ -287,7 +420,7 @@ class OpenAudioApp(App):
         margin-bottom: 1;
     }
 
-    .monitor-status {
+    .monitor-metrics {
         color: #888888;
         text-align: center;
         width: 100%;
@@ -550,7 +683,7 @@ class OpenAudioApp(App):
                     with Center():
                         yield ProgressBar(total=100, show_eta=False, id="batch-progress", classes="monitor-bar")
                     yield Label("0 / 0 tracks", id="batch-label", classes="batch-label")
-                    yield Label("Status: [ CONNECTING ]", id="metrics-label", classes="monitor-status")
+                    yield Label("", id="metrics-label", classes="monitor-metrics")
 
         with Vertical(id="pane-search", classes="tab-pane-view hidden"):
             yield Label("LIVE MUSIC SEARCH & DISCOVERY", classes="section-header")
@@ -655,7 +788,11 @@ class OpenAudioApp(App):
     def on_mount(self) -> None:
         table = self.query_one("#search-data-table", DataTable)
         table.cursor_type = "row"
-        table.add_columns("NO", "TITLE", "ARTIST", "DURATION", "SOURCE")
+        table.add_column("NO", width=4)
+        table.add_column("TITLE", width=26)
+        table.add_column("ARTIST", width=16)
+        table.add_column("DURATION", width=10)
+        table.add_column("SOURCE", width=10)
         self.set_interval(0.12, self._animate_activity)
 
     def _set_activity(self, status: str) -> None:
@@ -678,7 +815,7 @@ class OpenAudioApp(App):
             self._activity_status,
             self._spinner_frames[self._spinner_index],
         )
-        label.update(f"{symbol} {self._activity_status}")
+        label.update(f"{symbol} STATUS: {self._activity_status}")
 
     def _set_search_status(self, message: str, tone: str = "idle") -> None:
         try:
@@ -1039,7 +1176,7 @@ class OpenAudioApp(App):
         self._set_activity("FETCHING METADATA")
         title_lbl.update("FETCHING METADATA")
         info_lbl.update(f"{query_or_url}")
-        metrics_lbl.update("Status: [ CONNECTING ]")
+        metrics_lbl.update("")
         self.query_one("#monitor-counter", Label).update("")
         self.query_one("#track-percent", Label).update("0%")
         self.query_one("#track-speed", Label).update("")
@@ -1050,11 +1187,34 @@ class OpenAudioApp(App):
 
         self.run_download_worker(query_or_url, playlist_info)
 
+    def push_dialog_from_thread(
+        self,
+        dialog: ActionDialog,
+        callback: Callable[[Optional[str]], None],
+    ) -> None:
+        self.call_from_thread(self.push_screen, dialog, callback)
+
     @work(thread=True)
     def run_download_worker(
         self, query_or_url: str, playlist_info: Optional[PlaylistInfo] = None
     ) -> None:
         opts = get_download_options()
+        collision_coordinator = FilenameCollisionCoordinator()
+
+        def prompt_filename_collision(path: Path, allow_replace: bool) -> str:
+            response = threading.Event()
+            result: Dict[str, str] = {}
+
+            def on_resolved(action: Optional[str]) -> None:
+                result["action"] = action or "skip"
+                response.set()
+
+            self.push_dialog_from_thread(
+                FilenameConflictScreen(path.name, allow_replace),
+                on_resolved,
+            )
+            response.wait()
+            return result["action"]
 
         try:
             if playlist_info is None:
@@ -1103,6 +1263,8 @@ class OpenAudioApp(App):
                         total_tracks=total_tracks,
                         index=idx,
                         progress_callback=make_callback(idx),
+                        collision_coordinator=collision_coordinator,
+                        collision_prompt=prompt_filename_collision,
                     )
                     success = True
                 except Exception:
@@ -1177,12 +1339,14 @@ class OpenAudioApp(App):
             f"{completed} / {prog.total_tracks}"
         )
 
-        speed_part = f" | {prog.speed_str}" if prog.speed_str else ""
-        eta_part = f" | ETA: {prog.eta_str}" if prog.eta_str else ""
-        thread_info = f" ({active_count} active)" if active_count > 1 else ""
-        metrics_lbl.update(
-            f"Status: [ {status_str} ]{thread_info}{speed_part}{eta_part}"
-        )
+        metrics = []
+        if active_count > 1:
+            metrics.append(f"{active_count} active")
+        if prog.speed_str:
+            metrics.append(prog.speed_str)
+        if prog.eta_str:
+            metrics.append(f"ETA: {prog.eta_str}")
+        metrics_lbl.update(" | ".join(metrics))
 
         t_prog.update(progress=prog.download_percent)
 
@@ -1202,8 +1366,7 @@ class OpenAudioApp(App):
         self._set_activity("COMPLETE")
         title_lbl.update("DOWNLOAD COMPLETE")
         info_lbl.update(f"Processed: {success} / {total} tracks")
-        status_word = "DONE" if success == total else "DONE WITH ERRORS"
-        metrics_lbl.update(f"Status: [ {status_word} ] | Saved to: {out_dir}")
+        metrics_lbl.update(f"Saved to: {out_dir}")
         self.query_one("#track-percent", Label).update("100%")
         self.query_one("#batch-label", Label).update(
             f"{success} / {total} tracks saved"
@@ -1216,7 +1379,7 @@ class OpenAudioApp(App):
         self._set_activity("FAILED")
         title_lbl.update("ERROR")
         info_lbl.update(f"{err_msg}")
-        metrics_lbl.update("Status: [ FAILED ]")
+        metrics_lbl.update("")
 
 def run_interactive_tui() -> None:
     app = OpenAudioApp()

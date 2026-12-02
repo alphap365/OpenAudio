@@ -93,7 +93,7 @@ class DownloadOptions:
     bitrate: str = "320k"
     output_dir: Path = field(default_factory=lambda: Path.cwd() / "Music")
     sequential_naming: bool = True
-    naming_template: str = "{index:03d} - {title} - {artist}"
+    naming_template: str = "{title}"
     fetch_lyrics: bool = True
     save_lrc: bool = False
     embed_cover: bool = True

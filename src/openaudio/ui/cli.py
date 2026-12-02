@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 import sys
 import threading
 from rich.console import Console
@@ -10,10 +11,12 @@ from rich.progress import (
     TextColumn,
     TimeRemainingColumn,
 )
+from rich.prompt import Prompt
 
 from openaudio.core.config import load_config
 from openaudio.core.models import DownloadOptions, DownloadProgress, TrackStatus
 from openaudio.core.pipeline import DownloadPipeline
+from openaudio.core.sequencer import FilenameCollisionCoordinator
 from openaudio.ui.mobile import MobileUI
 from openaudio.ui.progress import DownloadUI
 from openaudio.utils.formatting import sanitize_filename
@@ -113,6 +116,15 @@ def execute_download(
     failed = 0
 
     concurrency = max(1, min(5, getattr(options, "concurrent_downloads", 3)))
+    collision_coordinator = FilenameCollisionCoordinator()
+
+    def prompt_filename_collision(path: Path, allow_replace: bool) -> str:
+        console.print(f"Filename conflict: {path}", markup=False)
+        choices = ["skip", "duplicate"]
+        if allow_replace:
+            choices.append("replace")
+        prompt = f"Action ({', '.join(choices)})"
+        return Prompt.ask(prompt, choices=choices, default="skip")
 
     if options.mobile_mode or mobile:
         if concurrency <= 1 or playlist.total_tracks <= 1:
@@ -125,6 +137,8 @@ def execute_download(
                         folder_name=folder_name,
                         total_tracks=playlist.total_tracks,
                         index=idx,
+                        collision_coordinator=collision_coordinator,
+                        collision_prompt=prompt_filename_collision,
                     )
                     mobile_ui.print_success(out_path.name)
                     successful += 1
@@ -142,6 +156,8 @@ def execute_download(
                         folder_name=folder_name,
                         total_tracks=playlist.total_tracks,
                         index=idx,
+                        collision_coordinator=collision_coordinator,
+                        collision_prompt=prompt_filename_collision,
                     )
                     mobile_ui.print_success(out_path.name)
                     return True
@@ -212,6 +228,8 @@ def execute_download(
                         total_tracks=playlist.total_tracks,
                         index=idx,
                         progress_callback=progress_callback,
+                        collision_coordinator=collision_coordinator,
+                        collision_prompt=prompt_filename_collision,
                     )
                     successful += 1
                 except Exception as e:
@@ -247,6 +265,8 @@ def execute_download(
                         total_tracks=playlist.total_tracks,
                         index=idx,
                         progress_callback=track_cb,
+                        collision_coordinator=collision_coordinator,
+                        collision_prompt=prompt_filename_collision,
                     )
                     ok = True
                 except Exception as e:
