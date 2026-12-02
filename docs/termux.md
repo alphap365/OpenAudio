@@ -1,6 +1,6 @@
 # Termux guide
 
-OpenAudio runs as a Python command-line app in Termux. It requires Python 3.13 or newer and the system `ffmpeg` executable.
+OpenAudio runs as a Python command-line app in Termux. It requires Python 3.10 or newer and the system `ffmpeg` executable.
 
 ## Install
 
@@ -17,7 +17,7 @@ OpenAudio runs as a Python command-line app in Termux. It requires Python 3.13 o
    python --version
    ```
 
-   It must report Python 3.13 or newer.
+   It must report Python 3.10 or newer.
 
 3. Clone OpenAudio:
 
@@ -67,7 +67,7 @@ Accept Android's permission prompt. OpenAudio uses a writable shared Music direc
 
 ## Troubleshooting
 
-- If installation reports an unsupported Python version, update Termux packages and confirm that `python --version` is at least 3.13.
+- If installation reports an unsupported Python version, update Termux packages and confirm that `python --version` is at least 3.10.
 - If audio conversion fails, check that FFmpeg is installed with `ffmpeg -version`.
 - If shared storage is unavailable, run `termux-setup-storage` again and check Termux's storage permission in Android settings.
 - If a download is slow or fails, retry on a stable network and verify that the source URL is publicly accessible.

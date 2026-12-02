@@ -1,6 +1,6 @@
 # Python API
 
-OpenAudio supports Python 3.13 and newer. From a checkout, sync the project environment with uv:
+OpenAudio supports Python 3.10 and newer. From a checkout, sync the project environment with uv:
 
 ```sh
 uv sync
@@ -56,6 +56,8 @@ for index, track in enumerate(playlist.tracks, start=1):
     )
 ```
 
-`resolve_input` accepts Spotify and YouTube URLs, as well as a search query. `process_track` returns the destination `Path` and can report progress through its optional callback. For model types such as `DownloadOptions`, `TrackMetadata`, and `PlaylistInfo`, import from `openaudio.core.models`.
+`resolve_input` accepts Spotify and YouTube URLs, as well as a search query. Pass `search_source="auto" | "spotify" | "ytmusic"` to choose the catalog used for typed queries; explicit URLs are never rerouted. `process_track` returns the destination `Path`, fills blank album/year/cover metadata from Spotify when enabled, and can report progress through its optional callback. Set `DownloadOptions.fill_missing_metadata=False` (or pass `--no-fill-metadata`) to keep the discovery source's metadata untouched. For model types such as `DownloadOptions`, `TrackMetadata`, and `PlaylistInfo`, import from `openaudio.core.models`.
+
+Use `DownloadPipeline.search_tracks(query, search_source=..., limit=...)` when you need several catalog results instead of the single best match. It follows the same source order and returns a `PlaylistInfo` whose tracks can be downloaded individually.
 
 The CLI and lower-level modules share implementation details; importing these functions does not imply a stability guarantee beyond the current package API.

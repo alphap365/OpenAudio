@@ -1,0 +1,89 @@
+# Changelog
+
+All notable changes to OpenAudio are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.1.0] - Unreleased
+
+### Added
+
+- **Search & Discovery setting** with `Auto`, `Spotify`, and `YTMusic` modes.
+  `Auto` tries YTMusic, then Spotify, then yt-dlp; explicit modes only fall back
+  to yt-dlp. Pasted links always keep their own service.
+- **Metadata enrichment** that fills blank album, release year, cover art,
+  artists, duration, and ISRC from Spotify without overwriting existing values.
+  It can be disabled in Settings or with `--no-fill-metadata`.
+- **Live search improvements**: a `SOURCE` column, catalog-aware results, and
+  direct downloads of selected search rows.
+- `--search-source` CLI flag and `search_source` / `fill_missing_metadata`
+  configuration keys.
+- Credential-free Spotify search and full-track lookups through `spotipyfree`,
+  with a shared, thread-safe, throttled client and bounded caches.
+- YTMusic resolver and matcher integration for canonical recording discovery,
+  including thumbnails and duration fallbacks.
+- **Live TUI activity indicators** with an animated spinner, current status,
+  percentage, speed, ETA, batch counters, and a live-search status line. The
+  completion line now keeps an explicit `DONE` status alongside the saved path.
+- **Roomier TUI layout** with wider buttons, larger gaps between controls, and
+  clearer progress and settings spacing.
+
+### Changed
+
+- Spotify extraction now uses `spotipyfree` first and the official Spotipy API
+  only as an optional fallback.
+- The download pipeline delegates search resolution to the selected catalog
+  while keeping downloads parallel and keeping YouTube as the audio source.
+- Single tracks chosen from a multi-result search are tagged as `1/1` rather
+  than with results-list position tags such as `3/10`.
+- **Downloads are much faster.** Tracks with an authoritative YouTube or
+  YTMusic URL now skip catalog matching entirely, high-confidence catalog
+  matches skip the yt-dlp fallback, fallback queries are deduplicated and
+  limited to three results, and low-confidence matches still retain the full
+  fallback path.
+- Lyrics lookups now run in parallel with the audio download instead of adding
+  their full network latency after the file is ready.
+- The fixed post-download sleep was removed; concurrency now controls normal
+  request pacing, and `rate_limit_delay` is only used as retry backoff after a
+  failed attempt.
+
+### Fixed
+
+- Spotify placeholder release dates (`0000`) no longer produce bogus years.
+- Placeholder album names such as `Single`, `Unknown Album`, and `N/A` are
+  treated as missing metadata.
+- YTMusic view counts, durations, thumbnails, and search limits are parsed
+  correctly.
+- Added the `websockets` runtime dependency required by `spotipyfree` so clean
+  installs no longer fail.
+
+## [1.0.0] - 2026-11-23
+
+### Added
+
+- First tagged OpenAudio 1.0.0 release of the Python application, a
+  cross-platform music downloader and offline player for YouTube Music and
+  Spotify.
+- Interactive Textual TUI with Download, Live Search, and Settings tabs.
+- Download support for tracks, playlists, albums, and artist pages.
+- Audio conversion and tagging through FFmpeg and Mutagen, including cover art,
+  lyrics, and `.lrc` export.
+- Mobile/Termux mode with compact prompts and system diagnostics.
+- Packaging metadata for PyPI and automated GitHub Actions CI/release
+  workflows.
+
+### Changed
+
+- Rebuilt the project around a clean `uv` workflow and a `src/` package layout.
+- Expanded documentation for architecture, components, contributing, security,
+  installation scripts, and Termux.
+- Removed the legacy Android app sources and launcher assets so the Python
+  application is the primary target.
+
+### Fixed
+
+- Resolved Ruff lint failures and renamed an ambiguous local variable.
+
+[1.1.0]: https://github.com/alphap365/OpenAudio/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/alphap365/OpenAudio/releases/tag/v1.0.0

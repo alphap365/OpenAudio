@@ -1,6 +1,6 @@
 # Repository script usage
 
-The scripts in `scripts/` are convenience wrappers around the project's `uv` configuration. Install Python 3.13 or newer, `uv`, and FFmpeg first. The scripts do not install `uv` or FFmpeg.
+The scripts in `scripts/` are convenience wrappers around the project's `uv` configuration. Install Python 3.10 or newer, `uv`, and FFmpeg first. The scripts do not install `uv` or FFmpeg.
 
 ## From a source checkout
 
