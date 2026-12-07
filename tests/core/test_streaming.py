@@ -1,0 +1,309 @@
+from types import SimpleNamespace
+
+from openaudio.core import streaming
+from openaudio.core.models import PlaylistInfo, TrackMetadata
+from openaudio.ui import cli
+
+
+def test_resolve_stream_returns_direct_url_and_http_headers(monkeypatch):
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    monkeypatch.setattr(
+        streaming.AudioMatcher,
+        "get_ranked_candidates",
+        lambda _track: [("https://youtube.com/watch?v=abc", 100.0)],
+    )
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            assert options["format"] == "bestaudio/best"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, url, download):
+            assert url == "https://youtube.com/watch?v=abc"
+            assert download is False
+            return {
+                "url": "https://audio.example/stream",
+                "http_headers": {
+                    "User-Agent": "OpenAudio test",
+                    "Referer": "https://youtube.com/",
+                },
+            }
+
+    monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+
+    assert streaming.AudioStreamer.resolve_stream(track) == (
+        "https://audio.example/stream",
+        {
+            "user-agent": "OpenAudio test",
+            "referer": "https://youtube.com/",
+        },
+    )
+
+
+def test_resolve_stream_retries_with_downloader_client_profiles(monkeypatch):
+    track = TrackMetadata(title="Track")
+    monkeypatch.setattr(
+        streaming.AudioMatcher,
+        "get_ranked_candidates",
+        lambda _track: [("https://youtube.com/watch?v=abc", 100.0)],
+    )
+    profiles = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            profiles.append(options["extractor_args"]["youtube"]["player_client"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, _url, download):
+            assert download is False
+            if len(profiles) == 1:
+                raise RuntimeError("Requested format is not available")
+            return {"url": "https://audio.example/stream"}
+
+    monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+
+    assert streaming.AudioStreamer.resolve_stream(track)[0] == (
+        "https://audio.example/stream"
+    )
+    assert profiles == streaming.AudioDownloader.CLIENT_PROFILES[:2]
+
+
+def test_resolve_stream_tries_next_candidate_after_extraction_error(monkeypatch):
+    track = TrackMetadata(title="Track")
+    monkeypatch.setattr(
+        streaming.AudioMatcher,
+        "get_ranked_candidates",
+        lambda _track: [
+            ("https://youtube.com/watch?v=bad", 90.0),
+            ("https://youtube.com/watch?v=good", 80.0),
+        ],
+    )
+    visited = []
+
+    class FakeYoutubeDL:
+        def __init__(self, _options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, url, download):
+            visited.append(url)
+            if url.endswith("bad"):
+                raise RuntimeError("unavailable")
+            return {"url": "https://audio.example/stream"}
+
+    monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+
+    assert streaming.AudioStreamer.resolve_stream(track) == (
+        "https://audio.example/stream",
+        {},
+    )
+    assert visited == [
+        "https://youtube.com/watch?v=bad",
+        "https://youtube.com/watch?v=bad",
+        "https://youtube.com/watch?v=bad",
+        "https://youtube.com/watch?v=good",
+    ]
+
+
+def test_play_track_starts_vlc_with_stream_headers_and_releases_resources(monkeypatch):
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    monkeypatch.setattr(
+        streaming.AudioStreamer,
+        "resolve_stream",
+        lambda _track: (
+            "https://audio.example/stream",
+            {"user-agent": "OpenAudio test", "referer": "https://youtube.com/"},
+        ),
+    )
+
+    calls = []
+
+    class FakeMedia:
+        def add_option(self, option):
+            calls.append(("option", option))
+
+        def release(self):
+            calls.append(("media-release",))
+
+    class FakePlayer:
+        def set_media(self, media):
+            calls.append(("set-media", media))
+
+        def play(self):
+            calls.append(("play",))
+            return 0
+
+        def get_state(self):
+            return FakeVLC.State.Ended
+
+        def stop(self):
+            calls.append(("stop",))
+
+        def release(self):
+            calls.append(("player-release",))
+
+    class FakeInstance:
+        def media_player_new(self):
+            return FakePlayer()
+
+        def media_new(self, url):
+            calls.append(("media-new", url))
+            return FakeMedia()
+
+        def release(self):
+            calls.append(("instance-release",))
+
+    class FakeVLC:
+        State = SimpleNamespace(Ended=object(), Error=object(), Stopped=object())
+
+        @staticmethod
+        def Instance(*options):
+            calls.append(("instance", options))
+            return FakeInstance()
+
+    monkeypatch.setattr(streaming.AudioStreamer, "_load_vlc", lambda: FakeVLC)
+
+    streaming.AudioStreamer.play_track(track)
+
+    assert ("instance", ("--no-video",)) in calls
+    assert ("media-new", "https://audio.example/stream") in calls
+    assert ("option", ":http-user-agent=OpenAudio test") in calls
+    assert ("option", ":http-referrer=https://youtube.com/") in calls
+    assert ("stop",) in calls
+    assert ("media-release",) in calls
+    assert ("player-release",) in calls
+    assert ("instance-release",) in calls
+
+
+def test_stream_session_applies_startpoint_after_playback_is_ready():
+    from openaudio.core.streaming import VLCStreamSession
+
+    states = SimpleNamespace(
+        Playing=object(),
+        Paused=object(),
+        Error=object(),
+        Ended=object(),
+    )
+    calls = []
+
+    class FakePlayer:
+        def play(self):
+            calls.append(("play",))
+            return 0
+
+        def get_state(self):
+            return states.Playing
+
+        def is_seekable(self):
+            return True
+
+        def get_length(self):
+            return 180_000
+
+        def set_time(self, milliseconds):
+            calls.append(("seek", milliseconds))
+
+        def stop(self):
+            pass
+
+        def release(self):
+            pass
+
+    session = VLCStreamSession(
+        SimpleNamespace(State=states),
+        SimpleNamespace(release=lambda: None),
+        FakePlayer(),
+        SimpleNamespace(release=lambda: None),
+    )
+
+    session.play(83)
+
+    assert calls == [("play",), ("seek", 83_000)]
+    session.close()
+
+
+def test_stream_session_rejects_seeking_when_stream_is_not_seekable():
+    from openaudio.core.streaming import VLCStreamSession
+
+    class FakePlayer:
+        def is_seekable(self):
+            return False
+
+    session = VLCStreamSession(
+        SimpleNamespace(),
+        SimpleNamespace(),
+        FakePlayer(),
+        SimpleNamespace(),
+    )
+
+    try:
+        session.seek_to(10)
+    except RuntimeError as exc:
+        assert str(exc) == "This audio stream does not support seeking"
+    else:
+        raise AssertionError("Expected seek to fail for a non-seekable stream")
+
+
+def test_execute_stream_rejects_playlists(monkeypatch):
+    errors = []
+    playlist = PlaylistInfo(
+        title="Album",
+        tracks=[
+            TrackMetadata(title="Track 1"),
+            TrackMetadata(title="Track 2"),
+        ],
+    )
+
+    class FakeUI:
+        def display_error_popup(self, **kwargs):
+            errors.append(kwargs)
+
+    monkeypatch.setattr(cli, "load_config", lambda: {})
+    monkeypatch.setattr(
+        cli.DownloadPipeline,
+        "resolve_input",
+        lambda *_args, **_kwargs: playlist,
+    )
+    monkeypatch.setattr(cli, "DownloadUI", FakeUI)
+
+    assert cli.execute_stream("Album URL") == 1
+    assert errors[0]["title"] == "Single Track Required"
+
+
+def test_execute_stream_plays_the_resolved_single_track(monkeypatch):
+    errors = []
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    playlist = PlaylistInfo(title="Track", tracks=[track])
+    played = []
+
+    class FakeUI:
+        def display_error_popup(self, **kwargs):
+            errors.append(kwargs)
+
+    monkeypatch.setattr(cli, "load_config", lambda: {})
+    monkeypatch.setattr(
+        cli.DownloadPipeline,
+        "resolve_input",
+        lambda *_args, **_kwargs: playlist,
+    )
+    monkeypatch.setattr(cli, "DownloadUI", FakeUI)
+    monkeypatch.setattr(cli.AudioStreamer, "play_track", played.append)
+
+    assert cli.execute_stream("Artist Track") == 0
+    assert played == [track]
+    assert errors == []
