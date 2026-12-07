@@ -32,6 +32,7 @@ else
     git clone --depth=1 "$REPO_URL" "$INSTALL_DIR"
 fi
 
+bash "$INSTALL_DIR/scripts/resolve-system-deps.sh"
 uv sync --project "$INSTALL_DIR"
 
 if [ -n "${TERMUX_VERSION:-}" ] || [ -d "/data/data/com.termux" ]; then
