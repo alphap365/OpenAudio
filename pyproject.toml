@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyopenaudio"
-version = "1.1.1"
+version = "1.1.2"
 description = "Lightweight, cross-platform music downloader and offline music player for YouTube Music & Spotify."
 readme = "README.md"
 authors = [{name = "alphap365", email = "arajitpaul2010@gmail.com"}]
@@ -44,6 +44,7 @@ dependencies = [
     "rapidfuzz>=3.0.0",
     "spotipyfree>=1.9.15",
     "spotipy>=2.24.0",
+    "python-vlc>=3.0.20123",
     # spotipyfree -> spotapi imports websockets directly but only declares it
     # under the optional "websocket" extra, so we must pin it ourselves.
     "websockets>=14.0",

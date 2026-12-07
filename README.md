@@ -2,7 +2,7 @@
 
 > **Notice:** OpenAudio is based on and is a copy of the [radiantfalcon/OpenTunes](https://github.com/radiantfalcon/OpenTunes) codebase, updated and maintained for use as OpenAudio.
 
-Open-Source Music Aggregator for Spotify, YouTube, and YouTube Music. Downloads songs, albums, and playlists with embedded cover art and lyrics. Available for Linux, Windows, MacOS and Android (Termux)
+Open-source music aggregator for Spotify, YouTube, and YouTube Music. Search, download songs, albums, and playlists with embedded cover art and lyrics, or stream individual tracks with VLC/LibVLC. Available for Linux, Windows, macOS, and Android (Termux).
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/alphap365/openaudio)](LICENSE)
@@ -20,31 +20,69 @@ Open-Source Music Aggregator for Spotify, YouTube, and YouTube Music. Downloads 
 - [Architecture](docs/architecture.md)
 - [Components](docs/components.md)
 - [Repository script usage](docs/scripts.md)
+- [System dependencies](docs/system-dependencies.md)
 - [Changelog](docs/CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 
 ---
 
+### Screenshots
+
+The full-screen interface has four tabs. Expand a section to view its screenshot
+and scroll through the gallery.
+
+<details>
+<summary>Download tab</summary>
+<br />
+<img src="docs/assets/Download.png" alt="OpenAudio Download tab" width="100%" />
+</details>
+
+<details>
+<summary>Search &amp; Discover tab</summary>
+<br />
+<img src="docs/assets/Search.png" alt="OpenAudio Search and Discover tab" width="100%" />
+</details>
+
+<details>
+<summary>Stream tab</summary>
+<br />
+<img src="docs/assets/Stream.png" alt="OpenAudio Stream tab with playback controls and timeline" width="100%" />
+</details>
+
+<details>
+<summary>Settings tab</summary>
+<br />
+<img src="docs/assets/Settings.png" alt="OpenAudio Settings tab" width="100%" />
+</details>
+
+---
+
 ### Installation
 
-OpenAudio requires Python 3.10 or newer and FFmpeg.
+OpenAudio requires Python 3.10 or newer and FFmpeg. For a source checkout, the
+platform setup scripts resolve required system dependencies before installing
+Python packages:
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if it is not already available, then clone and sync the project:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if it is
+not already available, then clone the project and run the matching setup:
 
 ```bash
 git clone https://github.com/alphap365/openaudio.git
 cd OpenAudio
-uv sync
+bash scripts/setup.sh
 uv run openaudio
 ```
 
-or Install Directly from pypi
+On Windows, run `.\scripts\setup.bat` instead of `bash scripts/setup.sh`.
+For direct PyPI installation, install FFmpeg separately:
+
 ```bash
 uv pip install pyopenaudio
 uv run openaudio
 ```
-`uv sync` creates and manages the project environment. Prefix project commands with `uv run`; this works on Linux, macOS, and PowerShell.
+`uv sync` creates and manages the project environment. Prefix project commands
+with `uv run`; this works on Linux, macOS, and PowerShell.
 
 #### Android (Termux)
 See the [Termux guide](docs/termux.md) for installation, storage permissions, and mobile mode.
@@ -67,8 +105,15 @@ uv run openaudio
 Key shortcuts inside the app:
 - `1` : Download tab
 - `2` : Live Search & Discover tab (searches live as you type)
-- `3` : Settings tab (formats, bitrates, lyrics, search catalog, output path)
+- `3` : Stream tab (single-track playback; click the timeline or focus it and use arrow keys to seek)
+- `4` : Settings tab (formats, bitrates, lyrics, search catalog, output path)
 - `Ctrl + C` : Quit
+
+In **Search & Discover**, select a result and press **STREAM** to play it
+without re-entering the track. In the **Stream** tab, enter a query or track
+URL and press **PLAY**; use **PAUSE** and **STOP** as needed. Click the
+timeline to seek, or focus it and press the left/right arrow keys to seek in
+five-second steps.
 
 #### 2. Command Line Examples
 
@@ -132,6 +177,7 @@ uv run openaudio --check
 | `--no-lyrics` | | Skip fetching and embedding lyrics | `false` |
 | `--batch` | | Path to text file with links/queries | `none` |
 | `--search` | | Search query to download best match | `none` |
+| `--stream` | | Play one track directly without downloading it (requires VLC/LibVLC) | `false` |
 | `--search-source` | | Search catalog for typed queries: `auto`, `spotify`, `ytmusic` | `auto` |
 | `--no-fill-metadata` | | Do not fill missing album/year/cover from Spotify | `false` |
 | `--mobile` | | Simple prompt menu for mobile Termux | Auto-detected |
@@ -177,7 +223,9 @@ Example `config.json`:
 
 `search_source` controls where typed searches look for songs: `auto`, `spotify`, or `ytmusic`. Pasted links always use their own service, and audio always comes from YouTube. With `fill_missing_metadata` enabled, Spotify fills blank album, release year, cover art and, when available, ISRC.
 
-You can also change these settings interactively through the Settings tab (`[3]`) in the desktop app. The mobile Settings menu covers the basic format, output, lyrics, and concurrency options.
+You can also change these settings interactively through the Settings tab (`[4]`)
+in the desktop app. The mobile Settings menu covers the basic format, output,
+lyrics, and concurrency options.
 
 ---
 
@@ -185,6 +233,28 @@ You can also change these settings interactively through the Settings tab (`[3]`
 
 - **Python**: 3.10 or newer
 - **FFmpeg**: Required for audio conversion and metadata embedding
+- **VLC/LibVLC**: Required for the Stream tab and `--stream`; install the VLC runtime for your platform.
+
+See the [system dependency guide](docs/system-dependencies.md) for package-specific
+native dependencies, automatic setup behavior, and platform-specific commands.
+
+Stream one track without saving it:
+```bash
+uv run openaudio --stream "Queen Bohemian Rhapsody"
+```
+
+The `--stream` option accepts a single-track Spotify, YouTube, or YouTube Music
+URL. Playlist and album URLs are not supported for streaming. OpenAudio uses
+the `python-vlc` binding plus the native LibVLC runtime; installing the VLC
+desktop application usually provides the required runtime on Windows and
+macOS. On Linux, install VLC/LibVLC using your distribution's package manager.
+On Termux, playback requires a Termux-compatible LibVLC shared library and
+audio output plugin; availability depends on the Termux repository and device.
+If LibVLC is installed outside the system library paths, set
+`PYTHON_VLC_LIB_PATH` to its shared-library file and, if needed,
+`PYTHON_VLC_MODULE_PATH` to its plugins directory before starting OpenAudio.
+If LibVLC cannot be loaded, OpenAudio reports an error and normal download
+features remain available.
 
 Installing FFmpeg:
 - **Ubuntu / Debian**: `sudo apt install ffmpeg`
