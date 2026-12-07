@@ -4,7 +4,7 @@ from pathlib import Path
 
 from openaudio import __version__
 from openaudio.core.config import get_download_options, get_search_source
-from openaudio.ui.cli import execute_download, run_diagnostics
+from openaudio.ui.cli import execute_download, execute_stream, run_diagnostics
 from openaudio.ui.mobile import MobileTUI
 from openaudio.ui.progress import DownloadUI
 from openaudio.ui.tui import OpenAudioApp
@@ -97,6 +97,11 @@ def parse_args():
         help="Search for a song and download the best match",
     )
     parser.add_argument(
+        "--stream",
+        action="store_true",
+        help="Play one track directly without downloading it (requires VLC/LibVLC)",
+    )
+    parser.add_argument(
         "--search-source",
         choices=["auto", "spotify", "ytmusic"],
         default=None,
@@ -154,12 +159,26 @@ def main():
         run_diagnostics()
         sys.exit(0)
 
+    if args.stream:
+        if args.batch:
+            raise SystemExit("--stream cannot be combined with --batch")
+        query_or_url = args.search or args.url_or_query
+        if not query_or_url:
+            raise SystemExit("--stream requires a song query or track URL")
+        code = execute_stream(
+            query_or_url,
+            search_source=args.search_source or get_search_source(),
+        )
+        sys.exit(code)
+
     if args.tui or (not args.url_or_query and not args.batch and not args.search):
         if not sys.stdin.isatty():
             print("OpenAudio: No input URL provided. Use 'openaudio --help' for usage.")
             sys.exit(1)
 
-        if args.mobile or is_termux() or (is_narrow_screen() and not args.tui):
+        if args.mobile or (
+            (is_termux() or is_narrow_screen()) and not args.tui
+        ):
             mobile_tui = MobileTUI()
             mobile_tui.start()
             sys.exit(0)

@@ -10,7 +10,10 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Center, Horizontal, Vertical
+from textual.events import MouseDown
+from textual.message import Message
 from textual.screen import ModalScreen
+from textual.widget import Widget
 from textual.widgets import (
     Button,
     DataTable,
@@ -24,9 +27,10 @@ from textual.widgets import (
 
 from openaudio import __version__
 from openaudio.core.config import get_download_options, load_config, save_config
-from openaudio.core.models import DownloadProgress, PlaylistInfo
+from openaudio.core.models import DownloadProgress, PlaylistInfo, TrackMetadata
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.core.sequencer import FilenameCollisionCoordinator
+from openaudio.core.streaming import AudioStreamer, VLCStreamSession
 from openaudio.utils.formatting import format_duration
 from openaudio.utils.system import (
     get_default_music_dir,
@@ -44,6 +48,72 @@ BANNER_BLOCK = """
     ░ ░              ░  ░         ░       ░  ░   ░        ░     ░      ░ ░  
                                                         ░                   
 """
+
+
+class SeekBar(Widget):
+    BINDINGS = [
+        Binding("left", "seek_backward", "", show=False),
+        Binding("right", "seek_forward", "", show=False),
+    ]
+    can_focus = True
+
+    class SeekRequested(Message):
+        def __init__(self, seconds: float) -> None:
+            super().__init__()
+            self.seconds = seconds
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.current_seconds = 0.0
+        self.duration_seconds = 0.0
+
+    def render(self) -> Text:
+        width = max(1, self.size.width)
+        if self.duration_seconds <= 0:
+            return Text("─" * width, style="#555555")
+
+        position = round(
+            min(1.0, max(0.0, self.current_seconds / self.duration_seconds))
+            * (width - 1)
+        )
+        cells = ["─"] * width
+        for index in range(position):
+            cells[index] = "━"
+        cells[position] = "●"
+        bar = Text("".join(cells), style="#555555")
+        if position:
+            bar.stylize("#ffffff", 0, position)
+        bar.stylize("bold #ffffff", position, position + 1)
+        return bar
+
+    def update_playback(self, current_ms: int, duration_ms: int) -> None:
+        self.current_seconds = max(0, current_ms) / 1000
+        self.duration_seconds = max(0, duration_ms) / 1000
+        self.refresh()
+
+    def on_mouse_down(self, event: MouseDown) -> None:
+        self.focus()
+        if event.button == 1:
+            self._seek_to_x(event.x)
+            event.stop()
+
+    def action_seek_backward(self) -> None:
+        self._request_seek(self.current_seconds - 5)
+
+    def action_seek_forward(self) -> None:
+        self._request_seek(self.current_seconds + 5)
+
+    def _seek_to_x(self, x: int) -> None:
+        if self.duration_seconds <= 0:
+            return
+        fraction = min(1.0, max(0.0, x / max(1, self.size.width - 1)))
+        self._request_seek(fraction * self.duration_seconds)
+
+    def _request_seek(self, seconds: float) -> None:
+        if self.duration_seconds <= 0:
+            return
+        target = min(self.duration_seconds, max(0.0, seconds))
+        self.post_message(self.SeekRequested(target))
 
 
 @dataclass(frozen=True)
@@ -379,7 +449,8 @@ class OpenAudioApp(App):
         border: solid #ffffff;
         background: #000000;
         padding: 1 3;
-        width: 78;
+        width: 1fr;
+        max-width: 78;
         height: auto;
         margin: 1 0;
         align: center middle;
@@ -429,7 +500,27 @@ class OpenAudioApp(App):
 
     .monitor-bar {
         margin: 0 0 1 0;
-        width: 64;
+        width: 1fr;
+    }
+
+    .progress-row {
+        align: center middle;
+        width: 100%;
+        height: 1;
+        margin-bottom: 1;
+    }
+
+    .progress-label {
+        color: #8a8a8a;
+        width: 9;
+        text-align: left;
+    }
+
+    .progress-percent {
+        color: #ffffff;
+        text-style: bold;
+        width: 6;
+        text-align: right;
     }
 
     .progress-meta {
@@ -439,16 +530,9 @@ class OpenAudioApp(App):
         margin-bottom: 1;
     }
 
-    .meta-percent {
-        color: #ffffff;
-        text-style: bold;
-        width: 10;
-        text-align: center;
-    }
-
     .meta-item {
         color: #8a8a8a;
-        width: 18;
+        width: 1fr;
         text-align: center;
     }
 
@@ -464,7 +548,15 @@ class OpenAudioApp(App):
         border: solid #333333;
         background: #000000;
         width: 78;
-        height: 14;
+        height: 1fr;
+        min-height: 5;
+        max-height: 14;
+    }
+
+    .search-table-container {
+        height: 1fr;
+        min-height: 5;
+        max-height: 14;
         margin: 1 0;
     }
 
@@ -496,11 +588,99 @@ class OpenAudioApp(App):
         color: #f87171;
     }
 
+    .search-actions {
+        align: center middle;
+    }
+
+    .search-actions Button {
+        width: auto;
+        min-width: 8;
+        margin: 0 1;
+        padding: 0 1;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .stream-card {
+        border: solid #333333;
+        background: #000000;
+        padding: 1 2;
+        width: 1fr;
+        max-width: 78;
+        height: auto;
+        margin: 0 0 1 0;
+        align: center middle;
+    }
+
+    .stream-input {
+        border: solid #333333;
+        background: #000000;
+        color: #ffffff;
+        width: 1fr;
+        max-width: 72;
+        margin: 1 0;
+    }
+
+    .stream-row {
+        align: center middle;
+        width: 100%;
+        height: 4;
+        margin: 1 0;
+    }
+
+    .stream-action {
+        width: 1fr;
+        min-width: 8;
+        margin: 0 1;
+        padding: 0 1;
+        text-style: bold;
+    }
+
+    .stream-seek-bar {
+        width: 100%;
+        height: 1;
+        margin: 1 0 0 0;
+    }
+
+    .stream-seek-bar:focus {
+        text-style: bold;
+    }
+
+    .stream-time {
+        width: 100%;
+        color: #8a8a8a;
+        text-align: center;
+    }
+
+    .stream-status {
+        width: 100%;
+        text-align: center;
+        margin-top: 1;
+    }
+
+    .stream-status-idle {
+        color: #666666;
+    }
+
+    .stream-status-busy {
+        color: #fbbf24;
+        text-style: bold;
+    }
+
+    .stream-status-ok {
+        color: #4ade80;
+    }
+
+    .stream-status-error {
+        color: #f87171;
+    }
+
     .settings-card {
         border: solid #333333;
         background: #000000;
         padding: 0 2;
-        width: 78;
+        width: 1fr;
+        max-width: 78;
         height: auto;
         margin: 0 0 1 0;
         align: center middle;
@@ -538,7 +718,10 @@ class OpenAudioApp(App):
         padding: 0 1;
         text-style: bold;
         min-width: 12;
+        width: 1fr;
         text-align: center;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
 
     .toggle-btn:hover {
@@ -560,7 +743,10 @@ class OpenAudioApp(App):
         padding: 0 1;
         text-style: bold;
         min-width: 12;
+        width: 1fr;
         text-align: center;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
 
     .toggle-btn-active:hover {
@@ -609,10 +795,12 @@ class OpenAudioApp(App):
     BINDINGS = [
         Binding("1", "switch_tab('download')", "[ 1: Download ]", show=True),
         Binding("2", "switch_tab('search')", "[ 2: Live Search & Discover ]", show=True),
-        Binding("3", "switch_tab('settings')", "[ 3: Settings ]", show=True),
+        Binding("3", "switch_tab('stream')", "[ 3: Stream ]", show=True),
+        Binding("4", "switch_tab('settings')", "[ 4: Settings ]", show=True),
         Binding("f1", "switch_tab('download')", "", show=False),
         Binding("f2", "switch_tab('search')", "", show=False),
-        Binding("f3", "switch_tab('settings')", "", show=False),
+        Binding("f3", "switch_tab('stream')", "", show=False),
+        Binding("f4", "switch_tab('settings')", "", show=False),
         Binding("tab", "next_tab", "", show=False),
         Binding("ctrl+c", "quit_app", "[ Ctrl+C: Quit ]", show=True),
     ]
@@ -623,6 +811,10 @@ class OpenAudioApp(App):
         self.download_options = get_download_options()
         self.is_downloading = False
         self.active_tab = "download"
+        self.stream_session: Optional[VLCStreamSession] = None
+        self.is_stream_loading = False
+        self._stream_generation = 0
+        self._stream_timer = None
         self.search_debounce_task: Optional[asyncio.Task] = None
         self.search_results_cache: List[dict] = []
         self._activity_status = "READY"
@@ -650,6 +842,7 @@ class OpenAudioApp(App):
         with Horizontal(classes="top-tab-bar"):
             yield Button("DOWNLOAD", id="tab-btn-download", classes="tab-btn-active")
             yield Button("SEARCH & DISCOVER", id="tab-btn-search", classes="tab-btn")
+            yield Button("STREAM", id="tab-btn-stream", classes="tab-btn")
             yield Button("SETTINGS", id="tab-btn-settings", classes="tab-btn")
 
         with Vertical(id="pane-download", classes="tab-pane-view"):
@@ -674,14 +867,17 @@ class OpenAudioApp(App):
                         yield Label("", id="monitor-counter", classes="monitor-counter")
                     yield Label("DOWNLOADING", id="monitor-title", classes="monitor-header")
                     yield Label("", id="track-info-label", classes="monitor-track")
-                    with Center():
+                    with Horizontal(classes="progress-row"):
+                        yield Label("TRACK", classes="progress-label")
                         yield ProgressBar(total=100, show_eta=False, id="track-progress", classes="monitor-bar")
+                        yield Label("0%", id="track-percent", classes="progress-percent")
                     with Horizontal(classes="progress-meta"):
-                        yield Label("0%", id="track-percent", classes="meta-percent")
                         yield Label("", id="track-speed", classes="meta-item")
                         yield Label("", id="track-eta", classes="meta-item")
-                    with Center():
+                    with Horizontal(classes="progress-row"):
+                        yield Label("PLAYLIST", classes="progress-label")
                         yield ProgressBar(total=100, show_eta=False, id="batch-progress", classes="monitor-bar")
+                        yield Label("0%", id="batch-percent", classes="progress-percent")
                     yield Label("0 / 0 tracks", id="batch-label", classes="batch-label")
                     yield Label("", id="metrics-label", classes="monitor-metrics")
 
@@ -701,12 +897,39 @@ class OpenAudioApp(App):
                 classes="search-status search-status-idle",
             )
 
-            with Center():
+            with Center(classes="search-table-container"):
                 yield DataTable(id="search-data-table", classes="search-table", zebra_stripes=True)
 
-            with Horizontal(classes="btn-row"):
-                yield Button("DOWNLOAD SELECTED", id="btn-download-search-selected", classes="btn-primary")
+            with Horizontal(classes="btn-row search-actions"):
+                yield Button("DOWNLOAD", id="btn-download-search-selected", classes="btn-primary")
+                yield Button("STREAM", id="btn-stream-search-selected", classes="btn-primary")
                 yield Button("CLEAR", id="btn-clear-search", classes="btn-secondary")
+
+        with Vertical(id="pane-stream", classes="tab-pane-view hidden"):
+            with Center():
+                with Vertical(classes="stream-card"):
+                    yield Label("STREAM A TRACK", classes="section-header")
+                    yield Input(
+                        placeholder="Enter a song query or single-track URL...",
+                        id="stream-track-input",
+                        classes="stream-input",
+                    )
+                    with Horizontal(classes="stream-row"):
+                        yield Button("PLAY", id="btn-stream-play", classes="stream-action btn-primary")
+                        yield Button("PAUSE", id="btn-stream-pause", classes="stream-action btn-secondary", disabled=True)
+                        yield Button("STOP", id="btn-stream-stop", classes="stream-action btn-secondary", disabled=True)
+                    yield Label("", id="stream-track-label", classes="monitor-track")
+                    yield SeekBar(
+                        id="stream-seek-bar",
+                        classes="stream-seek-bar",
+                        disabled=True,
+                    )
+                    yield Label("00:00 / 00:00", id="stream-time-label", classes="stream-time")
+                    yield Label(
+                        "Click the timeline or focus it and use ← / → to seek",
+                        id="stream-status",
+                        classes="stream-status stream-status-idle",
+                    )
 
         with Vertical(id="pane-settings", classes="tab-pane-view hidden"):
             with Center():
@@ -772,6 +995,7 @@ class OpenAudioApp(App):
                         lyr_cls = "toggle-btn-active" if self.fetch_lyrics else "toggle-btn"
                         yield Button(f"LYRICS: {'ON' if self.fetch_lyrics else 'OFF'}", id="toggle-lyrics", classes=lyr_cls)
 
+                    with Horizontal(classes="toggle-row"):
                         lrc_cls = "toggle-btn-active" if self.save_lrc else "toggle-btn"
                         yield Button(f"SAVE LRC: {'ON' if self.save_lrc else 'OFF'}", id="toggle-save-lrc", classes=lrc_cls)
 
@@ -810,7 +1034,7 @@ class OpenAudioApp(App):
         except Exception:
             return
 
-        symbols = {"READY": "●", "COMPLETE": "✓", "FAILED": "✕"}
+        symbols = {"READY": "●", "COMPLETE": "✓", "PARTIAL": "!", "FAILED": "✕"}
         symbol = symbols.get(
             self._activity_status,
             self._spinner_frames[self._spinner_index],
@@ -838,13 +1062,20 @@ class OpenAudioApp(App):
 
         p_dl = self.query_one("#pane-download", Vertical)
         p_sr = self.query_one("#pane-search", Vertical)
+        p_sm = self.query_one("#pane-stream", Vertical)
         p_st = self.query_one("#pane-settings", Vertical)
 
         b_dl = self.query_one("#tab-btn-download", Button)
         b_sr = self.query_one("#tab-btn-search", Button)
+        b_sm = self.query_one("#tab-btn-stream", Button)
         b_st = self.query_one("#tab-btn-settings", Button)
 
-        for p, b in [(p_dl, b_dl), (p_sr, b_sr), (p_st, b_st)]:
+        for p, b in [
+            (p_dl, b_dl),
+            (p_sr, b_sr),
+            (p_sm, b_sm),
+            (p_st, b_st),
+        ]:
             p.add_class("hidden")
             b.remove_class("tab-btn-active")
             b.add_class("tab-btn")
@@ -859,18 +1090,24 @@ class OpenAudioApp(App):
             b_sr.remove_class("tab-btn")
             b_sr.add_class("tab-btn-active")
             self.query_one("#live-search-input", Input).focus()
+        elif tab_name == "stream":
+            p_sm.remove_class("hidden")
+            b_sm.remove_class("tab-btn")
+            b_sm.add_class("tab-btn-active")
+            self.query_one("#stream-track-input", Input).focus()
         elif tab_name == "settings":
             p_st.remove_class("hidden")
             b_st.remove_class("tab-btn")
             b_st.add_class("tab-btn-active")
 
     def action_next_tab(self) -> None:
-        order = ["download", "search", "settings"]
+        order = ["download", "search", "stream", "settings"]
         idx = order.index(self.active_tab)
         next_idx = (idx + 1) % len(order)
         self.action_switch_tab(order[next_idx])
 
     def action_quit_app(self) -> None:
+        self.stop_stream(update_ui=False)
         self.exit()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -882,6 +1119,8 @@ class OpenAudioApp(App):
             self.action_switch_tab("download")
         elif btn_id == "tab-btn-search":
             self.action_switch_tab("search")
+        elif btn_id == "tab-btn-stream":
+            self.action_switch_tab("stream")
         elif btn_id == "tab-btn-settings":
             self.action_switch_tab("settings")
 
@@ -897,6 +1136,8 @@ class OpenAudioApp(App):
 
         elif btn_id == "btn-download-search-selected":
             self.download_selected_search_track()
+        elif btn_id == "btn-stream-search-selected":
+            self.stream_selected_search_track()
         elif btn_id == "btn-clear-search":
             input_w = self.query_one("#live-search-input", Input)
             input_w.value = ""
@@ -907,6 +1148,12 @@ class OpenAudioApp(App):
                 "Start typing to search the selected catalog", "idle"
             )
             input_w.focus()
+        elif btn_id == "btn-stream-play":
+            self.start_stream()
+        elif btn_id == "btn-stream-pause":
+            self.toggle_stream_pause()
+        elif btn_id == "btn-stream-stop":
+            self.stop_stream()
 
         elif btn_id.startswith("fmt-"):
             fmt = btn_id.replace("fmt-", "")
@@ -1015,6 +1262,230 @@ class OpenAudioApp(App):
             query = event.value.strip()
             if query:
                 self.execute_live_search(query)
+        elif event.input.id == "stream-track-input":
+            query = event.value.strip()
+            if query:
+                self.start_stream()
+
+    def _set_stream_status(self, message: str, tone: str = "idle") -> None:
+        label = self.query_one("#stream-status", Label)
+        for candidate in ("idle", "busy", "ok", "error"):
+            label.remove_class(f"stream-status-{candidate}")
+        label.add_class(f"stream-status-{tone}")
+        label.update(message)
+
+    def start_stream(self, track: Optional[TrackMetadata] = None) -> None:
+        if self.is_stream_loading:
+            self._set_stream_status("A track is already being prepared", "busy")
+            return
+
+        query = self.query_one("#stream-track-input", Input).value.strip()
+        if not track and not query:
+            self._set_stream_status("Enter a song query or track URL", "error")
+            return
+
+        if self.stream_session is not None:
+            self.stop_stream(update_ui=False)
+
+        self._stream_generation += 1
+        generation = self._stream_generation
+        self.is_stream_loading = True
+        self._set_stream_status("RESOLVING TRACK AND STARTING PLAYER...", "busy")
+        self.query_one("#btn-stream-play", Button).disabled = True
+        self.query_one("#btn-stream-pause", Button).disabled = True
+        self.query_one("#btn-stream-stop", Button).disabled = False
+        self.query_one("#stream-seek-bar", SeekBar).disabled = True
+        self.run_stream_worker(query, generation, track)
+
+    @work(thread=True)
+    def run_stream_worker(
+        self, query: str, generation: int, track: Optional[TrackMetadata] = None
+    ) -> None:
+        session: Optional[VLCStreamSession] = None
+        try:
+            if track is None:
+                playlist = DownloadPipeline.resolve_input(
+                    query,
+                    spotify_client_id=self.config.get("spotify_client_id", ""),
+                    spotify_client_secret=self.config.get("spotify_client_secret", ""),
+                    search_source=self.search_source,
+                )
+                if len(playlist.tracks) != 1:
+                    raise RuntimeError(
+                        "The Stream tab currently supports one track at a time."
+                    )
+                track = playlist.tracks[0]
+
+            session = AudioStreamer.open_session(track)
+            session.play()
+            session.wait_until_playing()
+            if generation != self._stream_generation:
+                session.close()
+                return
+
+            self.app.call_from_thread(
+                self._on_stream_ready, session, track, generation
+            )
+            session = None
+        except Exception as exc:
+            if session is not None:
+                session.close()
+            self.app.call_from_thread(
+                self._on_stream_error, str(exc), generation
+            )
+
+    def _on_stream_ready(
+        self, session: VLCStreamSession, track: TrackMetadata, generation: int
+    ) -> None:
+        if generation != self._stream_generation:
+            session.close()
+            return
+
+        self.stream_session = session
+        self.is_stream_loading = False
+        self.query_one("#stream-track-label", Label).update(
+            f"{track.artist_str} - {track.title}"
+        )
+        self.query_one("#btn-stream-play", Button).disabled = False
+        self.query_one("#btn-stream-pause", Button).disabled = False
+        self.query_one("#btn-stream-pause", Button).label = "PAUSE"
+        self.query_one("#btn-stream-stop", Button).disabled = False
+        seek_bar = self.query_one("#stream-seek-bar", SeekBar)
+        seek_bar.disabled = False
+        self._set_stream_status("PLAYING", "ok")
+        self._refresh_stream_progress()
+        seek_bar.focus()
+        self._stream_timer = self.set_interval(
+            0.5, self._refresh_stream_progress
+        )
+
+    def _on_stream_error(self, message: str, generation: int) -> None:
+        if generation != self._stream_generation:
+            return
+        self.is_stream_loading = False
+        self.query_one("#btn-stream-play", Button).disabled = False
+        self.query_one("#btn-stream-pause", Button).disabled = True
+        self.query_one("#btn-stream-stop", Button).disabled = True
+        self.query_one("#stream-seek-bar", SeekBar).disabled = True
+        self._set_stream_status(f"ERROR: {message}", "error")
+
+    def toggle_stream_pause(self) -> None:
+        session = self.stream_session
+        if session is None:
+            return
+
+        pause_button = self.query_one("#btn-stream-pause", Button)
+        try:
+            if session.state == session.vlc.State.Paused:
+                session.resume()
+                pause_button.label = "PAUSE"
+                self._set_stream_status("PLAYING", "ok")
+            else:
+                session.pause()
+                pause_button.label = "RESUME"
+                self._set_stream_status("PAUSED", "idle")
+        except Exception as exc:
+            self._set_stream_status(f"PLAYER ERROR: {exc}", "error")
+
+    def on_seek_bar_seek_requested(self, event: SeekBar.SeekRequested) -> None:
+        self._seek_stream_to(event.seconds)
+
+    def _seek_stream_to(self, seconds: float) -> None:
+        session = self.stream_session
+        if session is None:
+            return
+        try:
+            session.seek_to(seconds)
+            self._set_stream_status(
+                f"SEEKED TO {format_duration(seconds)}", "ok"
+            )
+            self._refresh_stream_progress()
+        except (RuntimeError, ValueError) as exc:
+            self._set_stream_status(str(exc), "error")
+
+    def stop_stream(self, update_ui: bool = True) -> None:
+        self._stream_generation += 1
+        was_loading = self.is_stream_loading
+        self.is_stream_loading = False
+        session = self.stream_session
+        self.stream_session = None
+
+        if self._stream_timer is not None:
+            self._stream_timer.stop()
+            self._stream_timer = None
+        close_error = None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as exc:
+                close_error = exc
+
+        if update_ui:
+            self.query_one("#btn-stream-play", Button).disabled = False
+            self.query_one("#btn-stream-pause", Button).disabled = True
+            self.query_one("#btn-stream-stop", Button).disabled = True
+            self.query_one("#stream-seek-bar", SeekBar).disabled = True
+            if close_error:
+                self._set_stream_status(f"STOP ERROR: {close_error}", "error")
+            else:
+                self._set_stream_status(
+                    "CANCELLED" if was_loading else "STOPPED", "idle"
+                )
+        elif close_error:
+            raise close_error
+
+    def _refresh_stream_progress(self) -> None:
+        session = self.stream_session
+        if session is None:
+            return
+
+        try:
+            state = session.state
+        except Exception as exc:
+            self._finish_stream(f"PLAYER ERROR: {exc}", "error")
+            return
+        if state == session.vlc.State.Ended:
+            self._finish_stream("PLAYBACK FINISHED", "ok")
+            return
+        if state == session.vlc.State.Error:
+            self._finish_stream("VLC REPORTED A PLAYBACK ERROR", "error")
+            return
+
+        current_ms = session.current_time_ms
+        duration_ms = session.duration_ms
+        self.query_one("#stream-time-label", Label).update(
+            f"{format_duration(current_ms / 1000)} / "
+            f"{format_duration(duration_ms / 1000) if duration_ms else '--:--'}"
+        )
+        if duration_ms:
+            self.query_one("#stream-seek-bar", SeekBar).update_playback(
+                current_ms, duration_ms
+            )
+        else:
+            self.query_one("#stream-seek-bar", SeekBar).update_playback(
+                current_ms, 0
+            )
+
+    def _finish_stream(self, message: str, tone: str) -> None:
+        session = self.stream_session
+        self.stream_session = None
+        if self._stream_timer is not None:
+            self._stream_timer.stop()
+            self._stream_timer = None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as exc:
+                message = f"{message}: {exc}"
+                tone = "error"
+        self.query_one("#btn-stream-play", Button).disabled = False
+        self.query_one("#btn-stream-pause", Button).disabled = True
+        self.query_one("#btn-stream-stop", Button).disabled = True
+        self.query_one("#stream-seek-bar", SeekBar).disabled = True
+        self._set_stream_status(message, tone)
+
+    def on_unmount(self) -> None:
+        self.stop_stream(update_ui=False)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "live-search-input":
@@ -1100,6 +1571,32 @@ class OpenAudioApp(App):
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         self.download_selected_search_track()
 
+    def stream_selected_search_track(self) -> None:
+        table = self.query_one("#search-data-table", DataTable)
+        cursor_row = table.cursor_row
+        if (
+            not table.row_count
+            or cursor_row is None
+            or cursor_row < 0
+            or cursor_row >= len(self.search_results_cache)
+        ):
+            self._set_search_status("Select a track to stream", "error")
+            return
+
+        track_data = self.search_results_cache[cursor_row]
+        track = track_data.get("track")
+        url = track_data.get("url")
+        self.action_switch_tab("stream")
+        if track is not None:
+            query = f"{track.artist_str} - {track.title}"
+            self.query_one("#stream-track-input", Input).value = query
+            self.start_stream(track=track)
+        elif url:
+            self.query_one("#stream-track-input", Input).value = str(url)
+            self.start_stream()
+        else:
+            self._set_stream_status("Selected result has no playable source", "error")
+
     def download_selected_search_track(self) -> None:
         table = self.query_one("#search-data-table", DataTable)
         if not table.row_count:
@@ -1179,6 +1676,7 @@ class OpenAudioApp(App):
         metrics_lbl.update("")
         self.query_one("#monitor-counter", Label).update("")
         self.query_one("#track-percent", Label).update("0%")
+        self.query_one("#batch-percent", Label).update("0%")
         self.query_one("#track-speed", Label).update("")
         self.query_one("#track-eta", Label).update("")
         self.query_one("#batch-label", Label).update("Preparing queue...")
@@ -1355,6 +1853,7 @@ class OpenAudioApp(App):
         if total > 0:
             pct = current / total * 100.0
             b_prog.update(progress=pct)
+            self.query_one("#batch-percent", Label).update(f"{pct:.0f}%")
             self.query_one("#batch-label", Label).update(
                 f"{current} / {total} tracks complete"
             )
@@ -1363,11 +1862,22 @@ class OpenAudioApp(App):
         title_lbl = self.query_one("#monitor-title", Label)
         info_lbl = self.query_one("#track-info-label", Label)
         metrics_lbl = self.query_one("#metrics-label", Label)
-        self._set_activity("COMPLETE")
-        title_lbl.update("DOWNLOAD COMPLETE")
-        info_lbl.update(f"Processed: {success} / {total} tracks")
+        self._update_batch_progress(total, total)
+        if success == total:
+            self._set_activity("COMPLETE")
+            title_lbl.update("DOWNLOAD COMPLETE")
+            info_lbl.update(f"Saved: {success} / {total} tracks")
+        elif success:
+            self._set_activity("PARTIAL")
+            title_lbl.update("DOWNLOAD PARTIAL")
+            info_lbl.update(
+                f"Saved: {success} / {total} tracks ({total - success} failed)"
+            )
+        else:
+            self._set_activity("FAILED")
+            title_lbl.update("DOWNLOAD FAILED")
+            info_lbl.update(f"Saved: 0 / {total} tracks ({total} failed)")
         metrics_lbl.update(f"Saved to: {out_dir}")
-        self.query_one("#track-percent", Label).update("100%")
         self.query_one("#batch-label", Label).update(
             f"{success} / {total} tracks saved"
         )

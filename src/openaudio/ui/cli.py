@@ -17,6 +17,7 @@ from openaudio.core.config import load_config
 from openaudio.core.models import DownloadOptions, DownloadProgress, TrackStatus
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.core.sequencer import FilenameCollisionCoordinator
+from openaudio.core.streaming import AudioStreamer
 from openaudio.ui.mobile import MobileUI
 from openaudio.ui.progress import DownloadUI
 from openaudio.utils.formatting import sanitize_filename
@@ -30,6 +31,50 @@ from openaudio.utils.system import (
 )
 
 console = Console()
+
+
+def execute_stream(query_or_url: str, search_source: str = "") -> int:
+    ui = DownloadUI()
+    cfg = load_config()
+    source = search_source or cfg.get("search_source", "auto")
+
+    with console.status("[bold white]Resolving track...[/bold white]", spinner="dots"):
+        try:
+            playlist = DownloadPipeline.resolve_input(
+                query_or_url,
+                spotify_client_id=cfg.get("spotify_client_id", ""),
+                spotify_client_secret=cfg.get("spotify_client_secret", ""),
+                search_source=source,
+            )
+        except Exception as exc:
+            ui.display_error_popup(
+                title="Track Resolution Failed",
+                message=str(exc),
+                hint="Check the URL or search query and ensure your network connection is active.",
+            )
+            return 1
+
+    if len(playlist.tracks) != 1:
+        ui.display_error_popup(
+            title="Single Track Required",
+            message="CLI streaming currently supports one track at a time.",
+            hint="Use a track URL or a song search query instead of a playlist or album.",
+        )
+        return 1
+
+    track = playlist.tracks[0]
+    console.print(f"Now playing: {track.artist_str} - {track.title}")
+    try:
+        AudioStreamer.play_track(track)
+    except Exception as exc:
+        ui.display_error_popup(
+            title="Stream Playback Failed",
+            message=str(exc),
+            hint="Check that VLC/LibVLC is installed and that the track is playable.",
+        )
+        return 1
+    return 0
+
 
 def run_diagnostics():
     console.print("\n[bold white]=== [ OPENAUDIO SYSTEM DIAGNOSTICS ] ===[/bold white]")

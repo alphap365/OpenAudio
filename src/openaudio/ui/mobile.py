@@ -1,4 +1,3 @@
-import sys
 from pathlib import Path
 from rich.console import Console
 from rich.prompt import Prompt
@@ -45,11 +44,14 @@ class MobileTUI:
             self.console.clear()
             self._print_header()
 
-            choice = Prompt.ask(
-                "\n[bold white]Choice[/bold white]",
-                choices=["1", "2", "3", "4", "5"],
-                default="1",
-            )
+            try:
+                choice = Prompt.ask(
+                    "\n[bold white]Choice[/bold white]",
+                    choices=["1", "2", "3", "4", "5"],
+                )
+            except KeyboardInterrupt:
+                self.console.print()
+                return
 
             if choice == "1":
                 query = Prompt.ask("\n[bold white]Enter URL or song name[/bold white]").strip()
@@ -94,7 +96,7 @@ class MobileTUI:
                 Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
 
             elif choice == "5":
-                sys.exit(0)
+                return
 
     def _print_header(self):
         cfg = load_config()
@@ -105,7 +107,9 @@ class MobileTUI:
 
         fmt_str = f"{fmt.upper()} {bitrate}" if fmt.lower() == "mp3" else fmt.upper()
         self.console.print("[bold white]OPENAUDIO[/bold white]")
-        self.console.print(f"[dim]{fmt_str} | {concurrent} concurrent | {out_dir}[/dim]\n")
+        self.console.print(f"[dim]Format: {fmt_str} | Downloads: {concurrent}[/dim]")
+        self.console.print(f"[dim]Music folder: {out_dir}[/dim]\n")
+        self.console.print("[bold white]MENU[/bold white]")
         self.console.print("[bold white]1.[/bold white] Download URL or Search")
         self.console.print("[bold white]2.[/bold white] Batch Download (.txt)")
         self.console.print("[bold white]3.[/bold white] Settings")

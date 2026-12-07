@@ -1,0 +1,250 @@
+import importlib
+import logging
+import math
+import os
+from pathlib import Path
+import time
+from typing import Any, Dict, Tuple
+
+import yt_dlp
+
+from openaudio.core.downloader import AudioDownloader
+from openaudio.core.matcher import AudioMatcher
+from openaudio.core.models import TrackMetadata
+
+logger = logging.getLogger(__name__)
+_VLC_DLL_HANDLES: list[Any] = []
+_VLC_DLL_PATHS: set[str] = set()
+
+
+class AudioStreamer:
+    YDL_OPTS = {
+        "format": "bestaudio/best",
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "geo_bypass": True,
+    }
+
+    @classmethod
+    def resolve_stream(cls, track: TrackMetadata) -> Tuple[str, Dict[str, str]]:
+        candidates = AudioMatcher.get_ranked_candidates(track)
+        if not candidates:
+            raise RuntimeError(
+                f"No audio candidates found for '{track.artist_str} - {track.title}'"
+            )
+
+        last_error = None
+        for candidate_url, _score in candidates[:5]:
+            for client_profile in AudioDownloader.CLIENT_PROFILES:
+                ydl_opts = {
+                    **cls.YDL_OPTS,
+                    "extractor_args": {
+                        "youtube": {"player_client": client_profile}
+                    },
+                }
+                try:
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        info = ydl.extract_info(candidate_url, download=False)
+                    if not info or not info.get("url"):
+                        raise RuntimeError("yt-dlp did not return a playable audio URL")
+
+                    stream_url = str(info["url"])
+                    if not stream_url.startswith(("http://", "https://")):
+                        raise RuntimeError("yt-dlp returned an unsupported audio URL")
+
+                    headers = {
+                        str(name).lower(): str(value)
+                        for name, value in (info.get("http_headers") or {}).items()
+                    }
+                    return stream_url, headers
+                except Exception as exc:
+                    last_error = exc
+                    logger.debug(
+                        "Could not resolve stream candidate %s with player "
+                        "client profile %s",
+                        candidate_url,
+                        client_profile,
+                        exc_info=True,
+                    )
+
+        raise RuntimeError(
+            f"Could not resolve a playable audio stream for '{track.title}': "
+            f"{last_error}"
+        ) from last_error
+
+    @classmethod
+    def open_session(cls, track: TrackMetadata) -> "VLCStreamSession":
+        vlc = cls._load_vlc()
+        stream_url, headers = cls.resolve_stream(track)
+
+        try:
+            instance = vlc.Instance("--no-video")
+        except Exception as exc:
+            raise RuntimeError(
+                "LibVLC could not be started. Install the VLC desktop/runtime "
+                "for this platform and ensure its native libraries are available."
+            ) from exc
+        if instance is None:
+            raise RuntimeError(
+                "LibVLC could not be started. Install the VLC desktop/runtime "
+                "for this platform and ensure its native libraries are available."
+            )
+
+        player = None
+        media = None
+        try:
+            player = instance.media_player_new()
+            media = instance.media_new(stream_url)
+            user_agent = headers.get("user-agent")
+            referer = headers.get("referer")
+            if user_agent:
+                media.add_option(f":http-user-agent={user_agent}")
+            if referer:
+                media.add_option(f":http-referrer={referer}")
+            player.set_media(media)
+            return VLCStreamSession(vlc, instance, player, media)
+        except Exception:
+            if media is not None:
+                media.release()
+            if player is not None:
+                player.release()
+            instance.release()
+            raise
+
+    @classmethod
+    def play_track(cls, track: TrackMetadata) -> None:
+        session = cls.open_session(track)
+        try:
+            session.play()
+
+            while True:
+                state = session.state
+                if state == session.vlc.State.Ended:
+                    break
+                if state == session.vlc.State.Error:
+                    raise RuntimeError("VLC reported an audio playback error")
+                if state == session.vlc.State.Stopped:
+                    raise RuntimeError("VLC stopped before audio playback finished")
+                time.sleep(0.2)
+        except KeyboardInterrupt:
+            return
+        finally:
+            session.close()
+
+    @staticmethod
+    def _load_vlc():
+        if os.name == "nt":
+            AudioStreamer._prepare_windows_vlc()
+        try:
+            return importlib.import_module("vlc")
+        except (ImportError, OSError, NotImplementedError) as exc:
+            raise RuntimeError(
+                "The python-vlc binding or native LibVLC library is unavailable. "
+                "Install VLC for your operating system and make sure LibVLC is "
+                "discoverable by OpenAudio."
+            ) from exc
+
+    @staticmethod
+    def _prepare_windows_vlc() -> None:
+        roots = [
+            os.environ.get("VLC_PATH"),
+            os.environ.get("ProgramFiles"),
+            os.environ.get("ProgramFiles(x86)"),
+            os.environ.get("LOCALAPPDATA"),
+        ]
+        paths = []
+        if roots[0]:
+            paths.append(Path(roots[0]))
+        for root in roots[1:]:
+            if root:
+                paths.append(Path(root) / "VideoLAN" / "VLC")
+                paths.append(Path(root) / "Programs" / "VideoLAN" / "VLC")
+
+        seen = set()
+        for path in paths:
+            normalized = str(path.resolve()).casefold()
+            if normalized in seen or normalized in _VLC_DLL_PATHS:
+                continue
+            seen.add(normalized)
+            if (path / "libvlc.dll").is_file():
+                _VLC_DLL_HANDLES.append(os.add_dll_directory(str(path)))
+                _VLC_DLL_PATHS.add(normalized)
+                plugin_path = path / "plugins"
+                if plugin_path.is_dir():
+                    os.environ.setdefault("VLC_PLUGIN_PATH", str(plugin_path))
+                return
+
+
+class VLCStreamSession:
+    def __init__(self, vlc: Any, instance: Any, player: Any, media: Any) -> None:
+        self.vlc = vlc
+        self.instance = instance
+        self.player = player
+        self.media = media
+        self._closed = False
+
+    @property
+    def state(self):
+        return self.player.get_state()
+
+    @property
+    def current_time_ms(self) -> int:
+        return max(0, int(self.player.get_time()))
+
+    @property
+    def duration_ms(self) -> int:
+        return max(0, int(self.player.get_length()))
+
+    def play(self, start_at_seconds: float = 0) -> None:
+        if not math.isfinite(start_at_seconds) or start_at_seconds < 0:
+            raise ValueError("Start time must be a non-negative number of seconds")
+        if self.player.play() == -1:
+            raise RuntimeError("VLC could not start audio playback")
+
+        if start_at_seconds:
+            self.wait_until_playing()
+            self.seek_to(start_at_seconds)
+
+    def wait_until_playing(self, timeout_seconds: float = 15) -> None:
+        deadline = time.monotonic() + timeout_seconds
+        while self.state != self.vlc.State.Playing:
+            if self.state in (self.vlc.State.Error, self.vlc.State.Ended):
+                raise RuntimeError("VLC could not start audio playback")
+            if time.monotonic() >= deadline:
+                raise RuntimeError("VLC did not become ready for playback")
+            time.sleep(0.1)
+
+    def pause(self) -> None:
+        self.player.set_pause(1)
+
+    def resume(self) -> None:
+        self.player.set_pause(0)
+
+    def seek_to(self, seconds: float) -> None:
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("Seek time must be a non-negative number of seconds")
+        if not self.player.is_seekable():
+            raise RuntimeError("This audio stream does not support seeking")
+
+        target_ms = int(seconds * 1000)
+        duration_ms = self.duration_ms
+        if duration_ms and target_ms > duration_ms:
+            raise ValueError("Seek time is beyond the end of the track")
+        if self.player.set_time(target_ms) == -1:
+            raise RuntimeError("VLC could not seek to that position")
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self.player.stop()
+        finally:
+            try:
+                self.media.release()
+            finally:
+                try:
+                    self.player.release()
+                finally:
+                    self.instance.release()
