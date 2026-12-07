@@ -233,7 +233,7 @@ lyrics, and concurrency options.
 
 - **Python**: 3.10 or newer
 - **FFmpeg**: Required for audio conversion and metadata embedding
-- **VLC/LibVLC**: Required for the Stream tab and `--stream`; install the VLC runtime for your platform.
+- **VLC/LibVLC**: Required for the Stream tab and `--stream`; source setup installs VLC for your platform.
 
 See the [system dependency guide](docs/system-dependencies.md) for package-specific
 native dependencies, automatic setup behavior, and platform-specific commands.
@@ -246,10 +246,10 @@ uv run openaudio --stream "Queen Bohemian Rhapsody"
 The `--stream` option accepts a single-track Spotify, YouTube, or YouTube Music
 URL. Playlist and album URLs are not supported for streaming. OpenAudio uses
 the `python-vlc` binding plus the native LibVLC runtime; installing the VLC
-desktop application usually provides the required runtime on Windows and
-macOS. On Linux, install VLC/LibVLC using your distribution's package manager.
-On Termux, playback requires a Termux-compatible LibVLC shared library and
-audio output plugin; availability depends on the Termux repository and device.
+desktop application provides the required runtime on Windows and macOS. Source
+setup installs VLC using your platform's package manager. On Termux, playback
+requires a compatible LibVLC shared library and audio output plugin; availability
+depends on the Termux repository and device.
 If LibVLC is installed outside the system library paths, set
 `PYTHON_VLC_LIB_PATH` to its shared-library file and, if needed,
 `PYTHON_VLC_MODULE_PATH` to its plugins directory before starting OpenAudio.

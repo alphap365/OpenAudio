@@ -16,11 +16,11 @@ bash scripts/run.sh --help
 bash scripts/run.sh --mobile
 ```
 
-`setup.sh` resolves required system dependencies, then runs `uv sync`. On
-Termux it installs Python, FFmpeg, and build dependencies for native Python
-packages through `pkg`. `run.sh` runs `uv run openaudio` and passes all
-arguments through to the CLI. See the [system dependency guide](system-dependencies.md)
-for the package-by-package requirements and optional LibVLC setup.
+`setup.sh` installs compiler/build dependencies, FFmpeg, and VLC, then runs
+`uv sync`. On Termux it installs Python and these system packages through
+`pkg`. `run.sh` runs `uv run openaudio` and passes all arguments through to the
+CLI. See the [system dependency guide](system-dependencies.md) for platform
+details.
 
 `openaudio_cli` is an alternate launcher equivalent to `run.sh`:
 
@@ -36,9 +36,9 @@ bash scripts/openaudio_cli --search "Artist Song"
 .\scripts\openaudio.bat --mobile
 ```
 
-`setup.bat` resolves FFmpeg and the Visual C++ runtime required by the locked
-RapidFuzz wheel, then runs `uv sync`. It uses `winget` when either dependency
-is missing. `openaudio.bat` runs `uv run openaudio` and forwards its arguments.
+`setup.bat` installs the Visual C++ runtime, C++ Build Tools, FFmpeg, and VLC
+with `winget`, then runs `uv sync`. `openaudio.bat` runs `uv run openaudio`
+and forwards its arguments.
 
 ## Installer for Linux, macOS, and Termux
 
