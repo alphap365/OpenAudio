@@ -14,13 +14,14 @@ This page maps the source package to its primary responsibilities. Paths are rel
 | `core/matcher.py` | Find and rank YouTube audio candidates, preferring canonical YTMusic results |
 | `core/enrichment.py` | Fill missing album, year, cover, artist, and duration metadata from Spotify without overwriting values |
 | `core/downloader.py` | Download and convert audio with yt-dlp |
+| `core/streaming.py` | Resolve playable audio URLs and manage python-vlc/LibVLC playback sessions |
 | `core/lyrics.py` | Fetch lyrics and write synced `.lrc` files |
 | `core/tagger.py` | Write audio metadata, artwork, and lyrics for supported formats |
 | `core/sequencer.py` | Build output folders and filenames |
-| `ui/cli.py` | Terminal diagnostics and download orchestration |
+| `ui/cli.py` | Terminal diagnostics, download orchestration, and single-track CLI streaming |
 | `ui/mobile.py` | Compact prompt-based interface for narrow terminals and Termux |
 | `ui/progress.py` | Shared download status and progress presentation |
-| `ui/tui.py` | Full-screen Textual application |
+| `ui/tui.py` | Full-screen Textual application with Download, Search, Stream, and Settings tabs |
 | `utils/formatting.py` | Filename sanitization and display formatting |
 | `utils/system.py` | Platform detection, FFmpeg checks, network checks, and default music-directory selection |
 

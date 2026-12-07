@@ -6,6 +6,7 @@
 - [Components](components.md)
 - [Termux guide](termux.md)
 - [Repository script usage](scripts.md)
+- [System dependencies](system-dependencies.md)
 
 Project-wide information:
 

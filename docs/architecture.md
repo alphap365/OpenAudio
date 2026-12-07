@@ -4,13 +4,14 @@ OpenAudio is a Python package under `src/openaudio`. The command-line entry poin
 
 ## Request flow
 
-1. **Entry point and mode selection** — `main.py` parses CLI arguments and selects diagnostics, the full-screen Textual interface, the compact mobile interface, a batch, a search, or a direct download.
+1. **Entry point and mode selection** — `main.py` parses CLI arguments and selects diagnostics, single-track streaming, the full-screen Textual interface, the compact mobile interface, a batch, a search, or a direct download.
 2. **Metadata resolution** — `core/pipeline.py` routes Spotify URLs to `SpotifyExtractor`, YouTube URLs to `YouTubeExtractor`, and plain queries to the catalog selected by `search_source`. The result is represented by `PlaylistInfo` and `TrackMetadata`.
 3. **Metadata enrichment** — `MetadataEnricher` fills blank album, release year, cover art, artist, and duration fields from Spotify when `fill_missing_metadata` is enabled. It never overwrites metadata supplied by the source.
 4. **Candidate matching** — `AudioMatcher` prefers authoritative YouTube URLs and canonical YTMusic recordings, then ranks additional YouTube candidates against the track metadata. Authoritative URLs skip discovery entirely, high-confidence catalog matches skip the yt-dlp fallback, and only low-confidence matches pay for the full fallback search.
 5. **Download and output path** — `Sequencer` chooses a destination path, and `AudioDownloader` uses yt-dlp to retrieve and convert the audio. Audio always comes from YouTube, even when metadata came from Spotify.
-6. **Lyrics and tags** — `LyricsFetcher` retrieves lyrics in parallel with the audio download and can save synced lyrics as an `.lrc` file. `AudioTagger` embeds metadata, artwork, and available lyrics in the output.
-7. **Progress and presentation** — `DownloadProgress` events are passed to the CLI, mobile, or Textual UI through callbacks.
+6. **Streaming path** — `AudioStreamer` ranks YouTube audio candidates, resolves a playable direct URL with yt-dlp, and opens a `VLCStreamSession` through python-vlc. The CLI plays one track to completion; the Stream tab retains the session for pause, stop, and seek controls.
+7. **Lyrics and tags** — `LyricsFetcher` retrieves lyrics in parallel with the audio download and can save synced lyrics as an `.lrc` file. `AudioTagger` embeds metadata, artwork, and available lyrics in the output.
+8. **Progress and presentation** — `DownloadProgress` events are passed to the CLI, mobile, or Textual UI through callbacks. Live-search results can also be sent directly to the Stream tab.
 
 ## Catalog selection
 
@@ -29,6 +30,7 @@ Explicit Spotify and YouTube URLs are never rerouted. `DownloadPipeline.search_t
 - `core/spotify.py` provides the shared, thread-safe, throttled Spotify catalog used by search and enrichment.
 - `core/ytmusic.py` provides YTMusic search and canonical recording/source lookup.
 - `core/enrichment.py` fills metadata gaps without replacing existing values.
+- `core/streaming.py` resolves direct YouTube audio URLs and manages VLC playback sessions.
 - `utils/formatting.py` handles filenames and display values.
 - `utils/system.py` provides platform, storage, network, terminal-size, and FFmpeg helpers.
 

@@ -4,11 +4,11 @@ OpenAudio runs as a Python command-line app in Termux. It requires Python 3.10 o
 
 ## Install
 
-1. Update Termux and install the system packages:
+1. Update Termux and install the base packages:
 
    ```bash
    pkg update && pkg upgrade
-   pkg install python ffmpeg git
+   pkg install python git
    ```
 
 2. Confirm that the installed Python meets the project requirement:
@@ -26,15 +26,19 @@ OpenAudio runs as a Python command-line app in Termux. It requires Python 3.10 o
    cd OpenAudio
    ```
 
-4. Install the project. If `uv` is available in your Termux environment:
+4. Install the project. If `uv` is available in your Termux environment, run
+   the setup script; it resolves FFmpeg and the native build dependencies
+   needed by locked Python packages before syncing:
 
    ```bash
-   uv sync
+   bash scripts/setup.sh
    ```
 
-   Otherwise, create a virtual environment and install with pip:
+   Otherwise, resolve system dependencies first, then create a virtual
+   environment and install with pip:
 
    ```bash
+   bash scripts/resolve-system-deps.sh
    python -m venv .venv
    .venv/bin/python -m pip install --upgrade pip
    .venv/bin/python -m pip install .
@@ -47,6 +51,16 @@ OpenAudio runs as a Python command-line app in Termux. It requires Python 3.10 o
    ```
 
    If you installed with pip, use `.venv/bin/openaudio --mobile`.
+
+To open the full Textual interface (including the Stream tab), use:
+
+```bash
+uv run openaudio --interactive
+```
+
+Streaming in Termux requires a Termux-compatible LibVLC shared library and
+audio output plugin, which are not generally available. See the
+[system dependency guide](system-dependencies.md) before trying the Stream tab.
 
 To run a download directly, pass a URL or search query:
 

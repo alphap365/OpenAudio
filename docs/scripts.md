@@ -1,6 +1,8 @@
 # Repository script usage
 
-The scripts in `scripts/` are convenience wrappers around the project's `uv` configuration. Install Python 3.10 or newer, `uv`, and FFmpeg first. The scripts do not install `uv` or FFmpeg.
+The scripts in `scripts/` are convenience wrappers around the project's `uv`
+configuration. Install Python 3.10 or newer and `uv` first; the setup scripts
+resolve required system dependencies such as FFmpeg. They do not install `uv`.
 
 ## From a source checkout
 
@@ -14,7 +16,11 @@ bash scripts/run.sh --help
 bash scripts/run.sh --mobile
 ```
 
-`setup.sh` runs `uv sync`. On Termux it also installs the `python` and `ffmpeg` packages through `pkg`. `run.sh` runs `uv run openaudio` and passes all arguments through to the CLI.
+`setup.sh` resolves required system dependencies, then runs `uv sync`. On
+Termux it installs Python, FFmpeg, and build dependencies for native Python
+packages through `pkg`. `run.sh` runs `uv run openaudio` and passes all
+arguments through to the CLI. See the [system dependency guide](system-dependencies.md)
+for the package-by-package requirements and optional LibVLC setup.
 
 `openaudio_cli` is an alternate launcher equivalent to `run.sh`:
 
@@ -30,7 +36,9 @@ bash scripts/openaudio_cli --search "Artist Song"
 .\scripts\openaudio.bat --mobile
 ```
 
-`setup.bat` runs `uv sync`; `openaudio.bat` runs `uv run openaudio` and forwards its arguments.
+`setup.bat` resolves FFmpeg and the Visual C++ runtime required by the locked
+RapidFuzz wheel, then runs `uv sync`. It uses `winget` when either dependency
+is missing. `openaudio.bat` runs `uv run openaudio` and forwards its arguments.
 
 ## Installer for Linux, macOS, and Termux
 
@@ -54,4 +62,8 @@ Set `OPENAUDIO_DIR` to use another install directory:
 OPENAUDIO_DIR="$HOME/apps/openaudio" bash scripts/install.sh
 ```
 
-The installer requires `git` and `uv`. It does not delete an existing directory: it only updates a Git checkout whose `origin` matches OpenAudio, using a fast-forward-only pull. It refuses to modify a non-Git directory or a checkout with a different origin. Ensure the launcher's directory is on `PATH`.
+The installer requires `git` and `uv`, and resolves system dependencies before
+syncing the Python environment. It does not delete an existing directory: it
+only updates a Git checkout whose `origin` matches OpenAudio, using a
+fast-forward-only pull. It refuses to modify a non-Git directory or a checkout
+with a different origin. Ensure the launcher's directory is on `PATH`.

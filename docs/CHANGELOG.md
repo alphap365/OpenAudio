@@ -5,6 +5,45 @@ All notable changes to OpenAudio are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-07
+
+### Added
+
+- Single-track streaming from a search query or track URL with `--stream`, using
+  yt-dlp to resolve audio and python-vlc/LibVLC for playback.
+- A Stream tab in the full-screen TUI with play, pause, stop, elapsed-time
+  progress, and seeking by clicking the timeline or using the left/right arrow
+  keys.
+- A Stream action for the selected live-search result, so a track can be played
+  without entering its title or URL again.
+- Cross-platform system dependency resolution in the setup scripts and a
+  package-specific dependency guide for Windows, Linux, macOS, and
+  Android/Termux.
+- A collapsible screenshot gallery showing the Download, Search & Discover,
+  Stream, and Settings tabs.
+
+### Changed
+
+- The full-screen TUI now has four tabs; numeric shortcuts are Download (`1`),
+  Search & Discover (`2`), Stream (`3`), and Settings (`4`).
+- `--interactive` forces the full-screen TUI even on Termux or narrow
+  terminals; the compact mobile menu remains the automatic choice otherwise.
+- The mobile menu no longer launches a download when Enter is pressed at the
+  main prompt, exits cleanly on Ctrl+C at the main menu, and presents its
+  current settings in a more readable layout.
+- Search-result actions are centered below the results table, with compact
+  buttons and a responsive table height.
+- Setup scripts resolve required FFmpeg and platform-specific native
+  dependencies before syncing the Python environment. VLC/LibVLC remains an
+  optional system installation for streaming.
+
+### Fixed
+
+- yt-dlp stream extraction retries configured player-client profiles when a
+  YouTube response reports that the requested format is unavailable.
+- Windows LibVLC discovery now checks common VLC install locations and sets up
+  the DLL/plugin paths before importing python-vlc.
+
 ## [1.1.1] - 2026-12-02
 
 ### Added
@@ -110,6 +149,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Resolved Ruff lint failures and renamed an ambiguous local variable.
 
-[1.1.1]: https://github.com/alphap365/OpenAudio/compare/v1.1.0...HEAD
+[1.1.2]: https://github.com/alphap365/OpenAudio/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/alphap365/OpenAudio/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/alphap365/OpenAudio/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/alphap365/OpenAudio/releases/tag/v1.0.0
