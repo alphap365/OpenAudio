@@ -1,8 +1,55 @@
 from types import SimpleNamespace
 
+import pytest
+
 from openaudio.core import streaming
 from openaudio.core.models import PlaylistInfo, TrackMetadata
 from openaudio.ui import cli
+
+
+def test_prepare_windows_vlc_adds_dll_directory(monkeypatch, tmp_path):
+    vlc_path = tmp_path / "VLC"
+    vlc_path.mkdir()
+    (vlc_path / "libvlc.dll").touch()
+    (vlc_path / "plugins").mkdir()
+    handles = []
+    added_paths = []
+    handle = object()
+
+    def add_dll_directory(path):
+        added_paths.append(path)
+        return handle
+
+    monkeypatch.setattr(streaming, "_VLC_DLL_HANDLES", handles)
+    monkeypatch.setattr(streaming, "_VLC_DLL_PATHS", set())
+    monkeypatch.setattr(streaming.os, "add_dll_directory", add_dll_directory, raising=False)
+    monkeypatch.setenv("VLC_PATH", str(vlc_path))
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path / "ProgramFiles (x86)"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
+    monkeypatch.delenv("VLC_PLUGIN_PATH", raising=False)
+
+    streaming.AudioStreamer._prepare_windows_vlc()
+
+    assert added_paths == [str(vlc_path)]
+    assert handles == [handle]
+    assert streaming._VLC_DLL_PATHS == {str(vlc_path.resolve()).casefold()}
+    assert streaming.os.environ["VLC_PLUGIN_PATH"] == str(vlc_path / "plugins")
+
+
+def test_prepare_windows_vlc_reports_missing_dll_directory_api(monkeypatch, tmp_path):
+    vlc_path = tmp_path / "VLC"
+    vlc_path.mkdir()
+    (vlc_path / "libvlc.dll").touch()
+    monkeypatch.setattr(streaming, "_VLC_DLL_PATHS", set())
+    monkeypatch.setattr(streaming.os, "add_dll_directory", None, raising=False)
+    monkeypatch.setenv("VLC_PATH", str(vlc_path))
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path / "ProgramFiles (x86)"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
+
+    with pytest.raises(RuntimeError, match="does not support adding DLL search directories"):
+        streaming.AudioStreamer._prepare_windows_vlc()
 
 
 def test_resolve_stream_returns_direct_url_and_http_headers(monkeypatch):

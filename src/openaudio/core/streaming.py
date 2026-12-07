@@ -168,7 +168,13 @@ class AudioStreamer:
                 continue
             seen.add(normalized)
             if (path / "libvlc.dll").is_file():
-                _VLC_DLL_HANDLES.append(os.add_dll_directory(str(path)))
+                add_dll_directory = getattr(os, "add_dll_directory", None)
+                if add_dll_directory is None:
+                    raise RuntimeError(
+                        "This Windows Python runtime does not support adding "
+                        "DLL search directories."
+                    )
+                _VLC_DLL_HANDLES.append(add_dll_directory(str(path)))
                 _VLC_DLL_PATHS.add(normalized)
                 plugin_path = path / "plugins"
                 if plugin_path.is_dir():
