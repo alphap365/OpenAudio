@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import threading
 from pathlib import Path
+from time import monotonic
 from typing import Callable, Dict, List, Optional, Sequence
 
 from rich.text import Text
@@ -10,7 +11,7 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Center, Horizontal, Vertical
-from textual.events import MouseDown
+from textual.events import MouseDown, Resize
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widget import Widget
@@ -26,8 +27,13 @@ from textual.widgets import (
 )
 
 from openaudio import __version__
-from openaudio.core.config import get_download_options, load_config, save_config
-from openaudio.core.models import DownloadProgress, PlaylistInfo, TrackMetadata
+from openaudio.core.config import (
+    CONFIG_FILE,
+    get_download_options,
+    load_config,
+    save_config,
+)
+from openaudio.core.models import DownloadProgress, PlaylistInfo, TrackMetadata, TrackStatus
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.core.sequencer import FilenameCollisionCoordinator
 from openaudio.core.streaming import AudioStreamer, VLCStreamSession
@@ -377,7 +383,8 @@ class OpenAudioApp(App):
         border: solid #333333;
         background: #000000;
         color: #ffffff;
-        width: 70;
+        width: 1fr;
+        max-width: 70;
         text-align: center;
         margin-top: 0;
         margin-bottom: 1;
@@ -547,15 +554,17 @@ class OpenAudioApp(App):
     .search-table {
         border: solid #333333;
         background: #000000;
-        width: 78;
+        width: 1fr;
+        max-width: 78;
         height: 1fr;
-        min-height: 5;
+        min-height: 3;
         max-height: 14;
     }
 
     .search-table-container {
+        width: 100%;
         height: 1fr;
-        min-height: 5;
+        min-height: 3;
         max-height: 14;
         margin: 1 0;
     }
@@ -590,6 +599,10 @@ class OpenAudioApp(App):
 
     .search-actions {
         align: center middle;
+        height: 3;
+        min-height: 3;
+        max-height: 3;
+        margin: 0;
     }
 
     .search-actions Button {
@@ -599,6 +612,11 @@ class OpenAudioApp(App):
         padding: 0 1;
         text-wrap: nowrap;
         text-overflow: ellipsis;
+    }
+
+    .compact-ui .search-actions Button {
+        min-width: 0;
+        padding: 0;
     }
 
     .stream-card {
@@ -761,12 +779,30 @@ class OpenAudioApp(App):
         text-style: bold;
     }
 
+    .toggle-row Button {
+        min-width: 0;
+        margin: 0 1;
+        padding: 0;
+    }
+
+    .compact-ui .toggle-row Button {
+        margin: 0;
+    }
+
     .settings-status {
         color: #4ade80;
         text-align: center;
         width: 100%;
         text-style: bold;
         margin-top: 1;
+    }
+
+    .settings-status-pending {
+        color: #fbbf24;
+    }
+
+    .settings-status-error {
+        color: #f87171;
     }
 
     #section-bitrate {
@@ -794,7 +830,7 @@ class OpenAudioApp(App):
 
     BINDINGS = [
         Binding("1", "switch_tab('download')", "[ 1: Download ]", show=True),
-        Binding("2", "switch_tab('search')", "[ 2: Live Search & Discover ]", show=True),
+        Binding("2", "switch_tab('search')", "[ 2: Search ]", show=True),
         Binding("3", "switch_tab('stream')", "[ 3: Stream ]", show=True),
         Binding("4", "switch_tab('settings')", "[ 4: Settings ]", show=True),
         Binding("f1", "switch_tab('download')", "", show=False),
@@ -817,6 +853,7 @@ class OpenAudioApp(App):
         self._stream_timer = None
         self.search_debounce_task: Optional[asyncio.Task] = None
         self.search_results_cache: List[dict] = []
+        self._settings_status_timer = None
         self._activity_status = "READY"
         self._spinner_index = 0
         self._spinner_frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -831,6 +868,7 @@ class OpenAudioApp(App):
         self.search_source = str(self.config.get("search_source", "auto")).lower()
         if self.search_source not in ("auto", "spotify", "ytmusic"):
             self.search_source = "auto"
+        self.active_search_source = self.search_source
         try:
             self.concurrent_downloads = max(1, min(5, int(self.config.get("concurrent_downloads", 3))))
         except Exception:
@@ -841,7 +879,7 @@ class OpenAudioApp(App):
 
         with Horizontal(classes="top-tab-bar"):
             yield Button("DOWNLOAD", id="tab-btn-download", classes="tab-btn-active")
-            yield Button("SEARCH & DISCOVER", id="tab-btn-search", classes="tab-btn")
+            yield Button("SEARCH", id="tab-btn-search", classes="tab-btn")
             yield Button("STREAM", id="tab-btn-stream", classes="tab-btn")
             yield Button("SETTINGS", id="tab-btn-settings", classes="tab-btn")
 
@@ -971,12 +1009,13 @@ class OpenAudioApp(App):
                     fill_cls = "toggle-btn-active" if self.fill_missing_metadata else "toggle-btn"
                     with Horizontal(classes="toggle-row"):
                         yield Button(
-                            f"FILL MISSING TAGS: {'ON' if self.fill_missing_metadata else 'OFF'}",
+                            f"FILL MISSING METADATA: {'ON' if self.fill_missing_metadata else 'OFF'}",
                             id="toggle-fill-tags",
                             classes=fill_cls,
                         )
                     yield Label(
-                        "Links use their own service. Audio always comes from YouTube.",
+                        "Live search and song-name lookups use this catalog. "
+                        "Direct links use their own service; audio comes from YouTube.",
                         classes="settings-help",
                     )
 
@@ -997,10 +1036,20 @@ class OpenAudioApp(App):
 
                     with Horizontal(classes="toggle-row"):
                         lrc_cls = "toggle-btn-active" if self.save_lrc else "toggle-btn"
-                        yield Button(f"SAVE LRC: {'ON' if self.save_lrc else 'OFF'}", id="toggle-save-lrc", classes=lrc_cls)
+                        yield Button(
+                            f"SAVE LRC: {'ON' if self.save_lrc else 'OFF'}",
+                            id="toggle-save-lrc",
+                            classes=lrc_cls,
+                            disabled=not self.fetch_lyrics,
+                        )
 
                         ovr_cls = "toggle-btn-active" if self.overwrite else "toggle-btn"
                         yield Button(f"OVERWRITE: {'ON' if self.overwrite else 'OFF'}", id="toggle-overwrite", classes=ovr_cls)
+
+                    yield Label(
+                        "Synced LRC export requires lyrics to be enabled.",
+                        classes="settings-help",
+                    )
 
                     with Horizontal(classes="btn-row"):
                         yield Button("SAVE SETTINGS", id="btn-save-settings", classes="btn-primary")
@@ -1013,11 +1062,21 @@ class OpenAudioApp(App):
         table = self.query_one("#search-data-table", DataTable)
         table.cursor_type = "row"
         table.add_column("NO", width=4)
-        table.add_column("TITLE", width=26)
-        table.add_column("ARTIST", width=16)
+        table.add_column("TITLE", width=24)
+        table.add_column("ARTIST", width=14)
         table.add_column("DURATION", width=10)
-        table.add_column("SOURCE", width=10)
+        table.add_column("SOURCE", width=8)
+        self._update_compact_layout(self.size.width)
         self.set_interval(0.12, self._animate_activity)
+
+    def on_resize(self, event: Resize) -> None:
+        self._update_compact_layout(event.size.width)
+
+    def _update_compact_layout(self, width: int) -> None:
+        if width < 56:
+            self.add_class("compact-ui")
+        else:
+            self.remove_class("compact-ui")
 
     def _set_activity(self, status: str) -> None:
         self._activity_status = status
@@ -1051,11 +1110,35 @@ class OpenAudioApp(App):
         label.add_class(f"search-status-{tone}")
         label.update(message)
 
+    def _set_settings_status(
+        self, message: str, tone: str = "success", clear_after: Optional[float] = None
+    ) -> None:
+        if self._settings_status_timer is not None:
+            self._settings_status_timer.stop()
+            self._settings_status_timer = None
+
+        label = self.query_one("#settings-status-label", Label)
+        label.remove_class("settings-status-pending")
+        label.remove_class("settings-status-error")
+        if tone in ("pending", "error"):
+            label.add_class(f"settings-status-{tone}")
+        label.update(message)
+
+        if clear_after is not None:
+            self._settings_status_timer = self.set_timer(
+                clear_after, self._clear_settings_status
+            )
+
+    def _mark_settings_unsaved(self) -> None:
+        self.query_one("#settings-status-label", Label).tooltip = None
+        self._set_settings_status("UNSAVED CHANGES", "pending")
+
     def _clear_settings_status(self) -> None:
-        try:
-            self.query_one("#settings-status-label", Label).update("")
-        except Exception:
-            pass
+        label = self.query_one("#settings-status-label", Label)
+        label.remove_class("settings-status-pending")
+        label.remove_class("settings-status-error")
+        label.update("")
+        self._settings_status_timer = None
 
     def action_switch_tab(self, tab_name: str) -> None:
         self.active_tab = tab_name
@@ -1114,6 +1197,14 @@ class OpenAudioApp(App):
         btn_id = event.button.id
         if not btn_id:
             return
+        if btn_id.startswith(("fmt-", "br-", "concurrent-", "source-")) or btn_id in {
+            "toggle-fill-tags",
+            "toggle-artwork",
+            "toggle-lyrics",
+            "toggle-save-lrc",
+            "toggle-overwrite",
+        }:
+            self._mark_settings_unsaved()
 
         if btn_id == "tab-btn-download":
             self.action_switch_tab("download")
@@ -1214,7 +1305,7 @@ class OpenAudioApp(App):
             self.fill_missing_metadata = not self.fill_missing_metadata
             btn = self.query_one("#toggle-fill-tags", Button)
             btn.label = (
-                f"FILL MISSING TAGS: {'ON' if self.fill_missing_metadata else 'OFF'}"
+                f"FILL MISSING METADATA: {'ON' if self.fill_missing_metadata else 'OFF'}"
             )
             self._update_toggle_style(btn, self.fill_missing_metadata)
 
@@ -1229,6 +1320,9 @@ class OpenAudioApp(App):
             btn = self.query_one("#toggle-lyrics", Button)
             btn.label = f"LYRICS: {'ON' if self.fetch_lyrics else 'OFF'}"
             self._update_toggle_style(btn, self.fetch_lyrics)
+            self.query_one("#toggle-save-lrc", Button).disabled = (
+                not self.fetch_lyrics
+            )
 
         elif btn_id == "toggle-save-lrc":
             self.save_lrc = not self.save_lrc
@@ -1308,7 +1402,7 @@ class OpenAudioApp(App):
                     query,
                     spotify_client_id=self.config.get("spotify_client_id", ""),
                     spotify_client_secret=self.config.get("spotify_client_secret", ""),
-                    search_source=self.search_source,
+                    search_source=self.active_search_source,
                 )
                 if len(playlist.tracks) != 1:
                     raise RuntimeError(
@@ -1488,7 +1582,13 @@ class OpenAudioApp(App):
         self.stop_stream(update_ui=False)
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id == "live-search-input":
+        if event.input.id == "setting-output-dir":
+            initial_output_dir = str(
+                self.config.get("output_dir", get_default_music_dir())
+            )
+            if event.value != initial_output_dir:
+                self._mark_settings_unsaved()
+        elif event.input.id == "live-search-input":
             query = event.value.strip()
             if self.search_debounce_task:
                 self.search_debounce_task.cancel()
@@ -1522,7 +1622,7 @@ class OpenAudioApp(App):
             )
             playlist = DownloadPipeline.search_tracks(
                 query,
-                search_source=self.search_source,
+                search_source=self.active_search_source,
                 limit=10,
             )
 
@@ -1545,8 +1645,14 @@ class OpenAudioApp(App):
                 })
 
             self.app.call_from_thread(self._update_search_table, results)
-        except Exception:
-            self.app.call_from_thread(self._update_search_table, [])
+        except Exception as exc:
+            self.app.call_from_thread(self._on_search_error, str(exc))
+
+    def _on_search_error(self, message: str) -> None:
+        table = self.query_one("#search-data-table", DataTable)
+        table.clear()
+        self.search_results_cache = []
+        self._set_search_status(f"SEARCH FAILED: {message}", "error")
 
     def _update_search_table(self, results: List[dict]) -> None:
         table = self.query_one("#search-data-table", DataTable)
@@ -1569,7 +1675,7 @@ class OpenAudioApp(App):
             )
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        self.download_selected_search_track()
+        self._set_search_status("SELECTED - USE AN ACTION BUTTON", "idle")
 
     def stream_selected_search_track(self) -> None:
         table = self.query_one("#search-data-table", DataTable)
@@ -1635,23 +1741,44 @@ class OpenAudioApp(App):
     def save_settings_from_ui(self) -> None:
         out_val = self.query_one("#setting-output-dir", Input).value.strip()
 
-        self.config["format"] = self.selected_format
-        self.config["bitrate"] = self.selected_bitrate
-        self.config["output_dir"] = out_val or str(get_default_music_dir())
-        self.config["embed_cover"] = self.embed_cover
-        self.config["fetch_lyrics"] = self.fetch_lyrics
-        self.config["save_lrc"] = self.save_lrc
-        self.config["overwrite"] = self.overwrite
-        self.config["concurrent_downloads"] = self.concurrent_downloads
-        self.config["fill_missing_metadata"] = self.fill_missing_metadata
-        self.config["search_source"] = self.search_source
+        config_to_save = dict(self.config)
+        config_to_save["format"] = self.selected_format
+        config_to_save["bitrate"] = self.selected_bitrate
+        config_to_save["output_dir"] = out_val or str(get_default_music_dir())
+        config_to_save["embed_cover"] = self.embed_cover
+        config_to_save["fetch_lyrics"] = self.fetch_lyrics
+        config_to_save["save_lrc"] = self.save_lrc
+        config_to_save["overwrite"] = self.overwrite
+        config_to_save["concurrent_downloads"] = self.concurrent_downloads
+        config_to_save["fill_missing_metadata"] = self.fill_missing_metadata
+        config_to_save["search_source"] = self.search_source
 
-        save_config(self.config)
+        try:
+            saved_path = save_config(config_to_save)
+        except (OSError, TypeError, ValueError) as exc:
+            status = self.query_one("#settings-status-label", Label)
+            status.tooltip = str(exc)
+            self._set_settings_status("SAVE FAILED", "error")
+            return
+
+        if saved_path != CONFIG_FILE:
+            status = self.query_one("#settings-status-label", Label)
+            status.tooltip = (
+                f"Fallback config: {saved_path}"
+                if saved_path is not None
+                else "Could not write the config or fallback file."
+            )
+            self._set_settings_status(
+                "NOT APPLIED: SAVE FAILED", "error"
+            )
+            return
+
+        self.config = config_to_save
+        self.active_search_source = self.search_source
         self.download_options = get_download_options()
 
-        status_lbl = self.query_one("#settings-status-label", Label)
-        status_lbl.update("✓ SETTINGS SAVED")
-        self.set_timer(2.5, self._clear_settings_status)
+        self.query_one("#settings-status-label", Label).tooltip = None
+        self._set_settings_status("✓ SETTINGS SAVED", clear_after=2.5)
 
     def start_download_task(
         self, query_or_url: str, playlist_info: Optional[PlaylistInfo] = None
@@ -1680,6 +1807,7 @@ class OpenAudioApp(App):
         self.query_one("#track-speed", Label).update("")
         self.query_one("#track-eta", Label).update("")
         self.query_one("#batch-label", Label).update("Preparing queue...")
+        self.query_one("#metrics-label", Label).tooltip = None
         t_prog.update(progress=0)
         b_prog.update(progress=0)
 
@@ -1696,7 +1824,7 @@ class OpenAudioApp(App):
     def run_download_worker(
         self, query_or_url: str, playlist_info: Optional[PlaylistInfo] = None
     ) -> None:
-        opts = get_download_options()
+        opts = self.download_options
         collision_coordinator = FilenameCollisionCoordinator()
 
         def prompt_filename_collision(path: Path, allow_replace: bool) -> str:
@@ -1720,7 +1848,7 @@ class OpenAudioApp(App):
                     query_or_url,
                     spotify_client_id=self.config.get("spotify_client_id", ""),
                     spotify_client_secret=self.config.get("spotify_client_secret", ""),
-                    search_source=self.search_source,
+                    search_source=self.active_search_source,
                 )
 
             total_tracks = len(playlist_info.tracks)
@@ -1734,25 +1862,66 @@ class OpenAudioApp(App):
             concurrency = max(1, min(5, getattr(opts, "concurrent_downloads", 3)))
 
             success_count = 0
+            skipped_count = 0
+            failed_count = 0
             completed_count = 0
             active_tracks: Dict[int, DownloadProgress] = {}
+            failures: List[str] = []
             active_lock = threading.Lock()
+            last_ui_update = 0.0
 
             def make_callback(track_idx: int):
                 def cb(p: DownloadProgress):
+                    nonlocal last_ui_update
+                    now = monotonic()
                     with active_lock:
                         active_tracks[track_idx] = p
                         act_count = len(active_tracks)
                         curr_done = completed_count
-                    self.app.call_from_thread(
-                        self._update_progress_ui, p, act_count, curr_done
-                    )
+                        ongoing_tracks = [
+                            (idx, progress)
+                            for idx, progress in active_tracks.items()
+                            if progress.status
+                            not in (
+                                TrackStatus.COMPLETED,
+                                TrackStatus.SKIPPED,
+                                TrackStatus.FAILED,
+                            )
+                        ]
+                        display_progress = (
+                            min(ongoing_tracks, key=lambda item: item[0])[1]
+                            if ongoing_tracks
+                            else p
+                        )
+                        should_update = (
+                            p.status != TrackStatus.DOWNLOADING
+                            or now - last_ui_update >= 0.2
+                        )
+                        if should_update:
+                            last_ui_update = now
+                            self.app.call_from_thread(
+                                self._update_progress_ui,
+                                display_progress,
+                                act_count,
+                                curr_done,
+                            )
                 return cb
 
             def download_one(item: tuple) -> bool:
-                nonlocal success_count, completed_count
+                nonlocal success_count, skipped_count, failed_count, completed_count
                 idx, track = item
-                success = False
+                outcome = TrackStatus.FAILED
+                last_status: Optional[TrackStatus] = None
+                failure_message = ""
+                update_progress = make_callback(idx)
+
+                def progress_callback(progress: DownloadProgress) -> None:
+                    nonlocal last_status, failure_message
+                    last_status = progress.status
+                    if progress.error_message:
+                        failure_message = progress.error_message
+                    update_progress(progress)
+
                 try:
                     DownloadPipeline.process_track(
                         track,
@@ -1760,24 +1929,46 @@ class OpenAudioApp(App):
                         folder_name=folder_name,
                         total_tracks=total_tracks,
                         index=idx,
-                        progress_callback=make_callback(idx),
+                        progress_callback=progress_callback,
                         collision_coordinator=collision_coordinator,
                         collision_prompt=prompt_filename_collision,
                     )
-                    success = True
-                except Exception:
-                    success = False
+                    if last_status in (TrackStatus.SKIPPED, TrackStatus.FAILED):
+                        outcome = last_status
+                    else:
+                        outcome = TrackStatus.COMPLETED
+                except Exception as exc:
+                    failure_message = str(exc)
+                    failure = DownloadProgress(
+                        current_track_idx=idx,
+                        total_tracks=total_tracks,
+                        track_title=track.title,
+                        status=TrackStatus.FAILED,
+                        error_message=failure_message,
+                    )
+                    update_progress(failure)
                 finally:
                     with active_lock:
                         active_tracks.pop(idx, None)
                         completed_count += 1
-                        if success:
+                        if outcome == TrackStatus.COMPLETED:
                             success_count += 1
+                        elif outcome == TrackStatus.SKIPPED:
+                            skipped_count += 1
+                        else:
+                            failed_count += 1
+                            failures.append(
+                                f"{track.title}: {failure_message or 'Unknown error'}"
+                            )
                         curr_done = completed_count
+                        active_count = len(active_tracks)
                     self.app.call_from_thread(
-                        self._update_batch_progress, curr_done, total_tracks
+                        self._update_batch_progress,
+                        curr_done,
+                        total_tracks,
+                        active_count,
                     )
-                return success
+                return outcome == TrackStatus.COMPLETED
 
             track_items = list(enumerate(playlist_info.tracks, 1))
 
@@ -1788,7 +1979,15 @@ class OpenAudioApp(App):
                 with ThreadPoolExecutor(max_workers=concurrency) as executor:
                     list(executor.map(download_one, track_items))
 
-            self.app.call_from_thread(self._on_download_complete, success_count, total_tracks, opts.output_dir)
+            self.app.call_from_thread(
+                self._on_download_complete,
+                success_count,
+                total_tracks,
+                opts.output_dir,
+                skipped_count,
+                failed_count,
+                failures,
+            )
 
         except Exception as e:
             self.app.call_from_thread(self._on_download_error, str(e))
@@ -1804,6 +2003,7 @@ class OpenAudioApp(App):
         self.query_one("#monitor-counter", Label).update(
             f"0 / {len(playlist.tracks)}"
         )
+        self._update_batch_progress(0, len(playlist.tracks))
 
     def _update_progress_ui(self, prog: DownloadProgress, active_count: int = 1, completed: int = 0) -> None:
         title_lbl = self.query_one("#monitor-title", Label)
@@ -1812,6 +2012,12 @@ class OpenAudioApp(App):
         t_prog = self.query_one("#track-progress", ProgressBar)
 
         status_str = prog.status.value.upper()
+        if active_count > 1 and prog.status in (
+            TrackStatus.COMPLETED,
+            TrackStatus.SKIPPED,
+            TrackStatus.FAILED,
+        ):
+            status_str = "DOWNLOADING"
         self._set_activity(status_str)
 
         if active_count > 1:
@@ -1826,15 +2032,18 @@ class OpenAudioApp(App):
                 f"[{prog.current_track_idx}/{prog.total_tracks}] {prog.track_title}"
             )
 
-        self.query_one("#track-percent", Label).update(
-            f"{prog.download_percent:.0f}%"
-        )
+        track_percent = max(0.0, min(100.0, prog.download_percent))
+        self.query_one("#track-percent", Label).update(f"{track_percent:.0f}%")
         self.query_one("#track-speed", Label).update(prog.speed_str or "—")
         self.query_one("#track-eta", Label).update(
             f"ETA {prog.eta_str}" if prog.eta_str else ""
         )
         self.query_one("#monitor-counter", Label).update(
             f"{completed} / {prog.total_tracks}"
+        )
+        queued_count = max(0, prog.total_tracks - completed - active_count)
+        self.query_one("#batch-label", Label).update(
+            f"{completed} done - {active_count} active - {queued_count} queued"
         )
 
         metrics = []
@@ -1846,40 +2055,66 @@ class OpenAudioApp(App):
             metrics.append(f"ETA: {prog.eta_str}")
         metrics_lbl.update(" | ".join(metrics))
 
-        t_prog.update(progress=prog.download_percent)
+        t_prog.update(progress=track_percent)
 
-    def _update_batch_progress(self, current: int, total: int) -> None:
+    def _update_batch_progress(
+        self, current: int, total: int, active_count: int = 0
+    ) -> None:
         b_prog = self.query_one("#batch-progress", ProgressBar)
         if total > 0:
             pct = current / total * 100.0
             b_prog.update(progress=pct)
             self.query_one("#batch-percent", Label).update(f"{pct:.0f}%")
+            queued_count = max(0, total - current - active_count)
             self.query_one("#batch-label", Label).update(
-                f"{current} / {total} tracks complete"
+                f"{current} done - {active_count} active - {queued_count} queued"
             )
 
-    def _on_download_complete(self, success: int, total: int, out_dir: Path) -> None:
+    def _on_download_complete(
+        self,
+        success: int,
+        total: int,
+        out_dir: Path,
+        skipped: int = 0,
+        failed: Optional[int] = None,
+        failures: Optional[List[str]] = None,
+    ) -> None:
         title_lbl = self.query_one("#monitor-title", Label)
         info_lbl = self.query_one("#track-info-label", Label)
         metrics_lbl = self.query_one("#metrics-label", Label)
+        failed = max(0, total - success - skipped) if failed is None else failed
         self._update_batch_progress(total, total)
-        if success == total:
+        if failed:
+            if success or skipped:
+                self._set_activity("PARTIAL")
+                title_lbl.update("DOWNLOAD PARTIAL")
+            else:
+                self._set_activity("FAILED")
+                title_lbl.update("DOWNLOAD FAILED")
+            info_lbl.update(
+                f"Saved: {success} / {total} tracks "
+                f"({skipped} skipped, {failed} failed)"
+            )
+        elif skipped:
+            self._set_activity("COMPLETE")
+            title_lbl.update("DOWNLOAD COMPLETE")
+            info_lbl.update(f"Saved: {success} / {total} tracks ({skipped} skipped)")
+        else:
             self._set_activity("COMPLETE")
             title_lbl.update("DOWNLOAD COMPLETE")
             info_lbl.update(f"Saved: {success} / {total} tracks")
-        elif success:
-            self._set_activity("PARTIAL")
-            title_lbl.update("DOWNLOAD PARTIAL")
-            info_lbl.update(
-                f"Saved: {success} / {total} tracks ({total - success} failed)"
-            )
-        else:
-            self._set_activity("FAILED")
-            title_lbl.update("DOWNLOAD FAILED")
-            info_lbl.update(f"Saved: 0 / {total} tracks ({total} failed)")
         metrics_lbl.update(f"Saved to: {out_dir}")
+        failure_details = failures or []
+        if failure_details:
+            metrics_lbl.update(f"Saved to: {out_dir} (hover for failure details)")
+            tooltip = "\n".join(failure_details[:5])
+            if len(failure_details) > 5:
+                tooltip += f"\n+ {len(failure_details) - 5} more"
+            metrics_lbl.tooltip = tooltip
+        else:
+            metrics_lbl.tooltip = None
         self.query_one("#batch-label", Label).update(
-            f"{success} / {total} tracks saved"
+            f"{success} saved - {skipped} skipped - {failed} failed"
         )
 
     def _on_download_error(self, err_msg: str) -> None:

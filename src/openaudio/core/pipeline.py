@@ -147,7 +147,8 @@ class DownloadPipeline:
             "geo_bypass": True,
             "extractor_args": {
                 "youtube": {
-                    "player_client": ["android_music", "android", "mweb", "web"],
+                    # yt-dlp tries clients from right to left; keep web as fallback.
+                    "player_client": ["web", "android_music", "android", "mweb"],
                 }
             },
         }

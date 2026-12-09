@@ -82,19 +82,19 @@ def get_search_source() -> str:
     )
 
 
-def save_config(config: Dict[str, Any]) -> None:
+def save_config(config: Dict[str, Any]) -> Path | None:
+    serialized = json.dumps(config, indent=2)
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(config, f, indent=2)
-    except Exception:
+        CONFIG_FILE.write_text(serialized, encoding="utf-8")
+        return CONFIG_FILE
+    except OSError:
         local_cfg = Path.cwd() / "openaudio_config.json"
         try:
-            with open(local_cfg, "w", encoding="utf-8") as f:
-                json.dump(config, f, indent=2)
-        except Exception:
-            # Settings persistence must never crash the downloader or the UI.
-            pass
+            local_cfg.write_text(serialized, encoding="utf-8")
+            return local_cfg
+        except OSError:
+            return None
 
 def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOptions:
     cfg = load_config()

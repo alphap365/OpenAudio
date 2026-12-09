@@ -12,7 +12,8 @@ class AudioDownloader:
     CLIENT_PROFILES = [
         ["android_music", "android", "mweb"],
         ["android"],
-        ["web"],
+        # yt-dlp tries clients from right to left; keep web as fallback.
+        ["web", "android"],
     ]
 
     MIN_VALID_FILE_SIZE = 100_000
@@ -90,7 +91,7 @@ class AudioDownloader:
                 eta = d.get("eta") or 0
 
                 percent = (downloaded / total_bytes * 100.0) if total_bytes > 0 else 0.0
-                speed_str = f"{speed / (1024 * 1024):.1f} MB/s" if speed else ""
+                speed_str = f"{speed / (1024 * 1024):.1f} MiB/s" if speed else ""
                 eta_str = f"{int(eta)}s" if eta else ""
 
                 prog = DownloadProgress(
