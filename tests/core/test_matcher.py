@@ -72,6 +72,7 @@ def test_matcher_keeps_legacy_fallback_when_ytmusic_fails(monkeypatch):
         artists=["Artist"],
         duration_seconds=180,
     )
+    extractor_options = []
 
     monkeypatch.setattr(
         "openaudio.core.matcher.YTMusicResolver",
@@ -79,6 +80,9 @@ def test_matcher_keeps_legacy_fallback_when_ytmusic_fails(monkeypatch):
     )
 
     class FakeYDL:
+        def __init__(self, options):
+            extractor_options.append(options)
+
         def __enter__(self):
             return self
 
@@ -100,13 +104,14 @@ def test_matcher_keeps_legacy_fallback_when_ytmusic_fails(monkeypatch):
 
     monkeypatch.setattr(
         "openaudio.core.matcher.yt_dlp.YoutubeDL",
-        lambda *args, **kwargs: FakeYDL(),
+        lambda options, **kwargs: FakeYDL(options),
     )
 
     ranked = AudioMatcher.get_ranked_candidates(track)
 
     assert ranked
     assert ranked[0][0] == "https://www.youtube.com/watch?v=legacy-id"
+    assert extractor_options[0]["extractor_args"]["youtube"]["player_client"][-1] != "web"
 
 
 def test_matcher_copies_missing_metadata_from_canonical_song(monkeypatch):

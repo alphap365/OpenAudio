@@ -72,6 +72,43 @@ def test_download_moves_converted_audio_to_destination(tmp_path, fake_youtube, t
     assert destination.stat().st_size == 200_000
 
 
+def test_web_client_is_not_first_in_fallback_profile(
+    tmp_path, fake_youtube, track, monkeypatch
+):
+    profiles = []
+
+    class FallbackYoutubeDL:
+        def __init__(self, options):
+            self.options = options
+            profiles.append(options["extractor_args"]["youtube"]["player_client"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def download(self, _urls):
+            if len(profiles) < 3:
+                raise RuntimeError("client unavailable")
+            template = self.options["outtmpl"]
+            path = Path(template.replace("%(id)s", "video").replace("%(ext)s", "mp3"))
+            path.write_bytes(b"0" * 200_000)
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", FallbackYoutubeDL)
+    result = downloader.AudioDownloader.download_audio(
+        track, tmp_path / "Song.mp3", DownloadOptions()
+    )
+
+    assert result.exists()
+    assert profiles == [
+        ["android_music", "android", "mweb"],
+        ["android"],
+        ["web", "android"],
+    ]
+    assert profiles[-1][-1] != "web"
+
+
 @pytest.mark.parametrize("audio_format", ("mp3", "flac", "wav", "opus", "m4a"))
 def test_download_uses_requested_format_and_extension(
     tmp_path, fake_youtube, track, audio_format

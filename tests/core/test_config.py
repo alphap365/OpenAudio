@@ -84,6 +84,33 @@ def test_load_config_rejects_unknown_search_source(config_file):
     assert config.load_config()["search_source"] == "auto"
 
 
+def test_save_config_returns_the_primary_config_path(config_file):
+    saved_path = config.save_config({"format": "flac"})
+
+    assert saved_path == config_file
+    assert json.loads(config_file.read_text(encoding="utf-8")) == {
+        "format": "flac"
+    }
+
+
+def test_save_config_returns_fallback_path_when_primary_is_unavailable(
+    tmp_path, monkeypatch
+):
+    blocked_dir = tmp_path / "blocked"
+    blocked_dir.write_text("not a directory", encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_DIR", blocked_dir)
+    monkeypatch.setattr(config, "CONFIG_FILE", blocked_dir / "config.json")
+    monkeypatch.chdir(tmp_path)
+
+    saved_path = config.save_config({"format": "flac"})
+
+    fallback_path = tmp_path / "openaudio_config.json"
+    assert saved_path == fallback_path
+    assert json.loads(fallback_path.read_text(encoding="utf-8")) == {
+        "format": "flac"
+    }
+
+
 def test_get_search_source_reads_config(monkeypatch):
     monkeypatch.setattr(
         config, "load_config", lambda: {"search_source": "ytmusic"}

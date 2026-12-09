@@ -47,6 +47,8 @@ def test_resolve_search_query_prefers_ytmusic(monkeypatch):
 
 
 def test_resolve_search_query_falls_back_to_yt_dlp(monkeypatch):
+    extractor_options = []
+
     class FailingResolver:
         def resolve_track(self, query):
             raise RuntimeError("YTMusic unavailable")
@@ -83,9 +85,14 @@ def test_resolve_search_query_falls_back_to_yt_dlp(monkeypatch):
             RuntimeError("Spotify unavailable")
         ),
     )
+
+    def fake_youtube_dl(options, **kwargs):
+        extractor_options.append(options)
+        return FakeYDL()
+
     monkeypatch.setattr(
         "openaudio.core.pipeline.yt_dlp.YoutubeDL",
-        lambda *args, **kwargs: FakeYDL(),
+        fake_youtube_dl,
     )
 
     result = DownloadPipeline._resolve_search_query("Artist Track")
@@ -94,6 +101,7 @@ def test_resolve_search_query_falls_back_to_yt_dlp(monkeypatch):
     assert result.tracks[0].title == "Track"
     assert result.tracks[0].artists == ["Artist"]
     assert result.tracks[0].youtube_id == "fallback-id"
+    assert extractor_options[0]["extractor_args"]["youtube"]["player_client"][-1] != "web"
 
 
 def test_resolve_input_keeps_explicit_youtube_path(monkeypatch):
@@ -332,6 +340,92 @@ def test_process_track_replaces_existing_file_when_user_chooses_replace(
     assert result == destination
     assert prompt_calls == [(destination, True)]
     assert destination.read_bytes().startswith(b"replacement audio")
+
+
+def test_process_track_saves_lrc_when_enabled(monkeypatch, tmp_path):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        fetch_lyrics=True,
+        save_lrc=True,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    track = TrackMetadata(
+        title="Track",
+        artists=["Artist"],
+        source_provider="youtube",
+        youtube_url="https://www.youtube.com/watch?v=track1234567",
+    )
+    synced = "[00:01.00]hello\n[00:03.00]world"
+
+    def fake_download(cls, track, dest_path, options, **kwargs):
+        dest_path.write_bytes(b"a" * 100_001)
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.LyricsFetcher.fetch_lyrics",
+        classmethod(lambda cls, track: ("hello world", synced)),
+    )
+
+    result = DownloadPipeline.process_track(track, options)
+
+    assert result == tmp_path / "Track.mp3"
+    lrc_path = tmp_path / "Track.lrc"
+    assert lrc_path.exists()
+    assert lrc_path.read_text(encoding="utf-8") == synced
+
+
+def test_process_track_does_not_save_lrc_when_disabled(monkeypatch, tmp_path):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        fetch_lyrics=True,
+        save_lrc=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    track = TrackMetadata(
+        title="Track",
+        artists=["Artist"],
+        source_provider="youtube",
+        youtube_url="https://www.youtube.com/watch?v=track1234567",
+    )
+
+    def fake_download(cls, track, dest_path, options, **kwargs):
+        dest_path.write_bytes(b"a" * 100_001)
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.LyricsFetcher.fetch_lyrics",
+        classmethod(lambda cls, track: ("hello world", "[00:01.00]hello")),
+    )
+
+    DownloadPipeline.process_track(track, options)
+
+    assert not (tmp_path / "Track.lrc").exists()
 
 
 def test_process_track_skip_collision_does_not_download(monkeypatch, tmp_path):

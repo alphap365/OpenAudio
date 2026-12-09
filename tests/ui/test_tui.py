@@ -1,7 +1,13 @@
 import asyncio
 import threading
 
-from openaudio.core.models import DownloadOptions, DownloadProgress, TrackStatus
+from openaudio.core.models import (
+    DownloadOptions,
+    DownloadProgress,
+    PlaylistInfo,
+    TrackMetadata,
+    TrackStatus,
+)
 from openaudio.ui import tui
 from openaudio.ui.tui import (
     ActionDialog,
@@ -36,26 +42,136 @@ def test_search_table_does_not_overflow_with_long_results(monkeypatch):
     monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
 
     async def verify_layout():
+        for width in (40, 56, 80):
+            app = OpenAudioApp()
+            async with app.run_test(size=(width, 24)) as pilot:
+                app.action_switch_tab("search")
+                app._update_search_table(
+                    [
+                        {
+                            "index": 1,
+                            "title": "A very long song title that should not expand the table",
+                            "artist": "An artist with a longer name",
+                            "duration": "04:30",
+                            "source": "YTMUSIC",
+                        }
+                    ]
+                )
+                await pilot.pause()
+
+                pane = app.query_one("#pane-search")
+                table = app.query_one("#search-data-table", DataTable)
+                action_buttons = [
+                    app.query_one(f"#{button_id}", Button)
+                    for button_id in (
+                        "btn-download-search-selected",
+                        "btn-stream-search-selected",
+                        "btn-clear-search",
+                    )
+                ]
+                assert table.region.x >= pane.region.x
+                assert table.region.right <= pane.region.right
+                assert all(
+                    button.region.x >= pane.region.x
+                    and button.region.right <= pane.region.right
+                    and button.region.bottom <= app.size.height
+                    for button in action_buttons
+                )
+                if width >= 56:
+                    assert all(
+                        left.region.right < right.region.x
+                        for left, right in zip(
+                            action_buttons, action_buttons[1:]
+                        )
+                    )
+                if width == 80:
+                    assert table.max_scroll_x == 0
+
+    asyncio.run(verify_layout())
+
+
+def test_search_result_requires_an_explicit_action(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    async def verify_selection_flow():
         app = OpenAudioApp()
-        async with app.run_test(size=(80, 24)) as pilot:
+        async with app.run_test(size=(80, 30)) as pilot:
             app.action_switch_tab("search")
             app._update_search_table(
                 [
                     {
                         "index": 1,
-                        "title": "A very long song title that should not expand the table",
-                        "artist": "An artist with a longer name",
-                        "duration": "04:30",
+                        "title": "Track",
+                        "artist": "Artist",
+                        "duration": "03:00",
+                        "url": "https://youtube.com/watch?v=abc",
                         "source": "YTMUSIC",
                     }
                 ]
             )
-            await pilot.pause()
+            started = []
+            app.start_download_task = lambda query, playlist_info=None: started.append(
+                (query, playlist_info)
+            )
 
             table = app.query_one("#search-data-table", DataTable)
-            assert table.max_scroll_x == 0
+            table.focus()
+            await pilot.press("enter")
+            await pilot.pause()
 
-    asyncio.run(verify_layout())
+            assert started == []
+            assert app.active_tab == "search"
+            assert app.query_one("#search-status", Label).render().plain == (
+                "SELECTED - USE AN ACTION BUTTON"
+            )
+
+            await pilot.click("#btn-download-search-selected")
+            await pilot.pause()
+
+            assert len(started) == 1
+            assert started[0][0] == "https://youtube.com/watch?v=abc"
+            assert app.active_tab == "download"
+
+    asyncio.run(verify_selection_flow())
+
+
+def test_search_failure_is_not_reported_as_empty_results(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    def fail_search(*args, **kwargs):
+        raise RuntimeError("catalog unavailable")
+
+    monkeypatch.setattr(tui.DownloadPipeline, "search_tracks", fail_search)
+
+    async def verify_error_status():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)) as pilot:
+            app.action_switch_tab("search")
+            app._update_search_table(
+                [
+                    {
+                        "index": 1,
+                        "title": "Stale result",
+                        "artist": "Artist",
+                        "duration": "03:00",
+                        "url": "https://youtube.com/watch?v=abc",
+                        "source": "YTMUSIC",
+                    }
+                ]
+            )
+
+            app.execute_live_search("new query")
+            await pilot.pause(0.5)
+
+            assert app.query_one("#search-status", Label).render().plain == (
+                "SEARCH FAILED: catalog unavailable"
+            )
+            assert app.query_one("#search-data-table", DataTable).row_count == 0
+            assert app.search_results_cache == []
+
+    asyncio.run(verify_error_status())
 
 
 def test_top_tabs_fit_and_stay_centered_at_common_terminal_widths(monkeypatch):
@@ -216,21 +332,156 @@ def test_settings_option_rows_fit_inside_card_at_narrow_widths(monkeypatch):
                 await pilot.pause()
 
                 card = app.query_one(".settings-card").region
+                output_directory = app.query_one("#setting-output-dir", Input).region
                 buttons = [
                     app.query_one(f"#{button_id}", Button).region
                     for button_id in (
+                        "fmt-mp3",
+                        "fmt-flac",
+                        "fmt-opus",
+                        "fmt-wav",
+                        "fmt-m4a",
+                        "br-320k",
+                        "br-256k",
+                        "br-192k",
+                        "br-128k",
+                        "concurrent-1",
+                        "concurrent-2",
+                        "concurrent-3",
+                        "concurrent-4",
+                        "concurrent-5",
+                        "source-auto",
+                        "source-spotify",
+                        "source-ytmusic",
+                        "toggle-fill-tags",
                         "toggle-artwork",
                         "toggle-lyrics",
                         "toggle-save-lrc",
                         "toggle-overwrite",
                     )
                 ]
+                assert (
+                    output_directory.x >= card.x
+                    and output_directory.right <= card.right
+                )
                 assert all(
                     region.x >= card.x and region.right <= card.right
                     for region in buttons
                 )
+                if width >= 56:
+                    spaced_rows = (
+                        ("fmt-mp3", "fmt-flac", "fmt-opus", "fmt-wav", "fmt-m4a"),
+                        ("br-320k", "br-256k", "br-192k", "br-128k"),
+                        tuple(f"concurrent-{n}" for n in range(1, 6)),
+                        ("source-auto", "source-spotify", "source-ytmusic"),
+                        ("toggle-artwork", "toggle-lyrics"),
+                        ("toggle-save-lrc", "toggle-overwrite"),
+                    )
+                    for row in spaced_rows:
+                        regions = [
+                            app.query_one(f"#{button_id}", Button).region
+                            for button_id in row
+                        ]
+                        assert all(
+                            left.right < right.x
+                            for left, right in zip(regions, regions[1:])
+                        )
 
     asyncio.run(verify_layout())
+
+
+def test_settings_edits_apply_only_after_a_successful_save(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    options = iter(
+        (DownloadOptions(format="mp3"), DownloadOptions(format="flac"))
+    )
+    monkeypatch.setattr(tui, "get_download_options", lambda: next(options))
+    monkeypatch.setattr(tui, "save_config", lambda config: tui.CONFIG_FILE)
+
+    async def verify_save_flow():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 100)) as pilot:
+            app.action_switch_tab("settings")
+            await pilot.pause()
+            assert app.query_one("#settings-status-label", Label).render().plain == ""
+
+            await pilot.click("#source-spotify")
+            await pilot.pause()
+            await pilot.click("#fmt-flac")
+            await pilot.pause()
+
+            assert app.search_source == "spotify"
+            assert app.selected_format == "flac"
+            assert app.active_search_source == "auto"
+            assert app.download_options.format == "mp3"
+            assert app.query_one("#settings-status-label", Label).render().plain == (
+                "UNSAVED CHANGES"
+            )
+
+            await pilot.click("#btn-save-settings")
+
+            assert app.active_search_source == "spotify"
+            assert app.config["search_source"] == "spotify"
+            assert app.config["format"] == "flac"
+            assert app.download_options.format == "flac"
+            assert app.query_one("#settings-status-label", Label).render().plain == (
+                "✓ SETTINGS SAVED"
+            )
+
+    asyncio.run(verify_save_flow())
+
+
+def test_failed_settings_save_does_not_apply_draft_values(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui, "save_config", lambda config: None)
+
+    async def verify_failed_save():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 100)) as pilot:
+            app.action_switch_tab("settings")
+            await pilot.pause()
+            await pilot.click("#source-spotify")
+            await pilot.pause()
+            await pilot.click("#btn-save-settings")
+
+            assert app.search_source == "spotify"
+            assert app.active_search_source == "auto"
+            assert app.query_one("#settings-status-label", Label).render().plain == (
+                "NOT APPLIED: SAVE FAILED"
+            )
+            assert (
+                app.query_one("#settings-status-label", Label).tooltip
+                == "Could not write the config or fallback file."
+            )
+
+    asyncio.run(verify_failed_save())
+
+
+def test_lrc_option_requires_lyrics_to_be_enabled(monkeypatch):
+    monkeypatch.setattr(
+        tui, "load_config", lambda: {"fetch_lyrics": False, "save_lrc": True}
+    )
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    async def verify_dependency():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 100)) as pilot:
+            app.action_switch_tab("settings")
+            await pilot.pause()
+            lrc_button = app.query_one("#toggle-save-lrc", Button)
+            assert lrc_button.disabled
+            assert lrc_button.label.plain == "SAVE LRC: ON"
+            assert app.query_one("#toggle-fill-tags", Button).label.plain == (
+                "FILL MISSING METADATA: ON"
+            )
+
+            await pilot.click("#toggle-lyrics")
+            await pilot.pause()
+
+            assert not app.query_one("#toggle-save-lrc", Button).disabled
+
+    asyncio.run(verify_dependency())
 
 
 def test_track_and_playlist_progress_bars_show_matching_percentages(monkeypatch):
@@ -276,6 +527,22 @@ def test_track_and_playlist_progress_bars_show_matching_percentages(monkeypatch)
     asyncio.run(verify_progress())
 
 
+def test_batch_progress_explains_done_active_and_queued_tracks(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    async def verify_queue_counts():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 40)):
+            app._update_batch_progress(2, 7, active_count=3)
+
+            assert app.query_one("#batch-label", Label).render().plain == (
+                "2 done - 3 active - 2 queued"
+            )
+
+    asyncio.run(verify_queue_counts())
+
+
 def test_partial_download_is_not_reported_as_complete(monkeypatch):
     monkeypatch.setattr(tui, "load_config", lambda: {})
     monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
@@ -287,13 +554,119 @@ def test_partial_download_is_not_reported_as_complete(monkeypatch):
 
             assert app.query_one("#monitor-title", Label).render().plain == "DOWNLOAD PARTIAL"
             assert app.query_one("#track-info-label", Label).render().plain == (
-                "Saved: 2 / 3 tracks (1 failed)"
+                "Saved: 2 / 3 tracks (0 skipped, 1 failed)"
             )
             assert app.query_one("#activity-indicator", Label).render().plain.endswith(
                 "STATUS: PARTIAL"
             )
 
     asyncio.run(verify_partial_status())
+
+
+def test_download_completion_reports_skips_and_failure_details(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    async def verify_outcome_summary():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 40)):
+            app._on_download_complete(
+                1,
+                3,
+                DownloadOptions().output_dir,
+                skipped=1,
+                failed=1,
+                failures=["Track C: source unavailable"],
+            )
+
+            assert app.query_one("#track-info-label", Label).render().plain == (
+                "Saved: 1 / 3 tracks (1 skipped, 1 failed)"
+            )
+            metrics = app.query_one("#metrics-label", Label)
+            assert metrics.tooltip == "Track C: source unavailable"
+            assert app.query_one("#batch-label", Label).render().plain == (
+                "1 saved - 1 skipped - 1 failed"
+            )
+
+    asyncio.run(verify_outcome_summary())
+
+
+def test_download_worker_counts_skips_and_failures_separately(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui,
+        "get_download_options",
+        lambda: DownloadOptions(concurrent_downloads=1),
+    )
+    progress_updates = []
+    update_progress_ui = OpenAudioApp._update_progress_ui
+
+    def record_progress_update(self, progress, *args):
+        progress_updates.append(progress.status)
+        update_progress_ui(self, progress, *args)
+
+    monkeypatch.setattr(OpenAudioApp, "_update_progress_ui", record_progress_update)
+
+    def process_track(track, _options, **kwargs):
+        if track.title == "Skipped":
+            kwargs["progress_callback"](
+                DownloadProgress(
+                    current_track_idx=kwargs["index"],
+                    total_tracks=kwargs["total_tracks"],
+                    track_title=track.title,
+                    status=TrackStatus.SKIPPED,
+                )
+            )
+        elif track.title == "Failed":
+            raise RuntimeError("source unavailable")
+        else:
+            for percent in range(100):
+                kwargs["progress_callback"](
+                    DownloadProgress(
+                        current_track_idx=kwargs["index"],
+                        total_tracks=kwargs["total_tracks"],
+                        track_title=track.title,
+                        status=TrackStatus.DOWNLOADING,
+                        download_percent=percent,
+                    )
+                )
+            kwargs["progress_callback"](
+                DownloadProgress(
+                    current_track_idx=kwargs["index"],
+                    total_tracks=kwargs["total_tracks"],
+                    track_title=track.title,
+                    status=TrackStatus.COMPLETED,
+                )
+            )
+
+    monkeypatch.setattr(tui.DownloadPipeline, "process_track", process_track)
+
+    async def verify_worker_outcomes():
+        app = OpenAudioApp()
+        playlist = PlaylistInfo(
+            title="Test playlist",
+            tracks=[
+                TrackMetadata(title="Saved"),
+                TrackMetadata(title="Skipped"),
+                TrackMetadata(title="Failed"),
+            ],
+        )
+        async with app.run_test(size=(80, 40)):
+            app.start_download_task("query", playlist)
+            await app.workers.wait_for_complete()
+
+            assert app.query_one("#track-info-label", Label).render().plain == (
+                "Saved: 1 / 3 tracks (1 skipped, 1 failed)"
+            )
+            assert app.query_one("#batch-label", Label).render().plain == (
+                "1 saved - 1 skipped - 1 failed"
+            )
+            assert app.query_one("#metrics-label", Label).tooltip == (
+                "Failed: source unavailable"
+            )
+            assert progress_updates.count(TrackStatus.DOWNLOADING) < 10
+
+    asyncio.run(verify_worker_outcomes())
 
 
 def test_filename_conflict_dialog_hides_replace_when_overwrite_is_off(monkeypatch):
