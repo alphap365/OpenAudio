@@ -25,8 +25,12 @@ openaudio
 `openaudio setup` is a required first step:
 
 1. Finds a Python 3.10+ interpreter (`python`, `python3`, or `py -3` on Windows).
+   With uv available, no system Python on `PATH` is needed — uv fetches a
+   managed interpreter for its isolated tool environment.
 2. Installs `pyopenaudio` with `uv tool install` if uv is available, otherwise
-   with `pip install --upgrade pyopenaudio`.
+   with `pipx install`, falling back to `pip install --upgrade pyopenaudio`.
+   An existing install older than this launcher, or one that no longer runs,
+   is reinstalled automatically.
 3. Verifies the install and reports missing FFmpeg/VLC with the right install
    command for your platform.
 

@@ -25,8 +25,12 @@ openaudio
 
 `openaudio setup` is the required first step. It finds a supported Python
 interpreter, installs `pyopenaudio` with `uv tool install` when uv is available
-(pip otherwise), verifies the install, and reports missing system dependencies.
-Without a global install, use `npx @alphap365/openaudio setup` and
+(pipx, then pip, otherwise), verifies the install, and reports missing system
+dependencies. An existing install older than the launcher — or one that no
+longer runs — is reinstalled automatically; `--force` reinstalls regardless.
+When uv is available, Python does not need to be on `PATH`: uv fetches a
+managed interpreter for the isolated tool environment. Without a global
+install, use `npx @alphap365/openaudio setup` and
 `npx @alphap365/openaudio`.
 
 ## Commands

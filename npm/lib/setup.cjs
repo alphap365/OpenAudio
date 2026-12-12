@@ -9,6 +9,7 @@ const {
     detectPython,
     ffmpegInstructions,
     findFfmpeg,
+    findPipx,
     findUv,
     findVlc,
     probePython,
@@ -56,8 +57,10 @@ Options:
   -h, --help              Show this help
 
 Setup checks Python ${MIN_PYTHON_TEXT}+, installs the pyopenaudio package with
-"uv tool install" when uv is available (pip otherwise), then reports missing
-system dependencies such as FFmpeg and VLC.`);
+"uv tool install" when uv is available (pipx, then pip, otherwise), upgrades
+outdated or broken installs, then reports missing system dependencies such as
+FFmpeg and VLC. With uv available, no system Python on PATH is needed: uv
+fetches a managed interpreter.`);
 }
 
 function padLabel(label) {
@@ -70,6 +73,64 @@ function logOk(label, value) {
 
 function logWarn(label, value) {
     console.log(`  ${padLabel(label)} ${value}`);
+}
+
+function launcherVersion() {
+    try {
+        return require("../package.json").version || null;
+    } catch {
+        return null;
+    }
+}
+
+function parseVersionTuple(text) {
+    if (!text) {
+        return null;
+    }
+    const match = /(\d+)\.(\d+)\.(\d+)/.exec(text);
+    if (!match) {
+        return null;
+    }
+    return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/**
+ * Best-known app version for a resolved target. Python targets usually carry
+ * the package metadata version; console-script targets (uv/pipx installs)
+ * do not, so ask the executable itself. Returns null when unverifiable
+ * (e.g. an orphaned script whose venv was half-deleted).
+ */
+function probeTargetVersion(target, run) {
+    if (!target) {
+        return null;
+    }
+    if (parseVersionTuple(target.versionText)) {
+        return target.versionText;
+    }
+    const result = run(target.command, [...(target.args ?? []), "--version"], { timeout: 15000 });
+    if (!result.ok) {
+        return null;
+    }
+    const match = /(\d+\.\d+\.\d+)/.exec(result.stdout || "");
+    return match ? match[1] : null;
+}
+
+/**
+ * An install counts as usable only if it runs and is at least as new as this
+ * launcher. Anything older, or unverifiable, is (re)installed by setup.
+ */
+function needsInstall(target, run, expected = launcherVersion()) {
+    if (!target) {
+        return true;
+    }
+    if (!parseVersionTuple(expected)) {
+        return false;
+    }
+    const version = parseVersionTuple(probeTargetVersion(target, run));
+    if (!version) {
+        return true;
+    }
+    return compareVersions(version, parseVersionTuple(expected)) < 0;
 }
 
 function detectRequestedPython(pythonPath, run) {
@@ -107,19 +168,54 @@ function pythonMissingMessage(rejected, platform) {
     }
 }
 
-function installWithUv(python, run) {
+function uvToolInstallArgs(pythonArg) {
+    const args = ["tool", "install", "--force"];
+    if (pythonArg) {
+        args.push("--python", pythonArg);
+    }
+    args.push("pyopenaudio");
+    return args;
+}
+
+function installWithUv(run, options = {}) {
     const uv = findUv(run);
     if (!uv) {
         return false;
     }
 
+    // Only pin an interpreter when the user asked for one. Forcing the
+    // newest system Python makes uv recreate the tool venv (which fails
+    // on Windows with "Access is denied" removing the old Scripts dir)
+    // and can pick a Python too new for dependency wheels. Without
+    // --python, uv reuses or fetches a compatible interpreter itself.
+    const pythonArg = options.pythonArg || null;
+
     console.log(`\nInstalling pyopenaudio with uv ${uv.versionText}...`);
-    const pythonArg = python.pythonPath || python.versionText;
-    const result = run(
-        "uv",
-        ["tool", "install", "--python", pythonArg, "--force", "pyopenaudio"],
-        { stdio: "inherit", timeout: 0 },
-    );
+    let result = run("uv", uvToolInstallArgs(pythonArg), { stdio: "inherit", timeout: 0 });
+    if (result.ok) {
+        return true;
+    }
+
+    console.error("\nuv tool install failed; removing any broken partial install and retrying once...");
+    run("uv", ["tool", "uninstall", "pyopenaudio"], { stdio: "inherit", timeout: 0 });
+    result = run("uv", uvToolInstallArgs(pythonArg), { stdio: "inherit", timeout: 0 });
+    if (!result.ok) {
+        console.error("uv tool install failed again; falling back to another installer.");
+    }
+    return result.ok;
+}
+
+function installWithPipx(run) {
+    const pipx = findPipx(run);
+    if (!pipx) {
+        return false;
+    }
+
+    console.log(`\nInstalling pyopenaudio with pipx ${pipx.versionText}...`);
+    const result = run("pipx", ["install", "--force", "pyopenaudio"], { stdio: "inherit", timeout: 0 });
+    if (!result.ok) {
+        console.error("pipx install failed; falling back to pip.");
+    }
     return result.ok;
 }
 
@@ -131,7 +227,7 @@ function pipFailureHelp(python, run) {
     ]);
     if (/true/i.test(externallyManaged.stdout)) {
         console.error("\nThis Python is managed by the system, so pip cannot install packages into it.");
-        console.error("Install uv and re-run setup:");
+        console.error("Install uv or pipx and re-run setup:");
         console.error("  https://docs.astral.sh/uv/getting-started/installation/");
         console.error("  uv tool install pyopenaudio");
         return;
@@ -150,8 +246,7 @@ function pipFailureHelp(python, run) {
 
 function installWithPip(python, run) {
     const executable = python.pythonPath || python.command;
-    console.log("\nuv is not available; falling back to pip...");
-    console.log(`Installing pyopenaudio with ${python.label} -m pip...`);
+    console.log(`\nInstalling pyopenaudio with ${python.label} -m pip...`);
 
     const result = run(
         executable,
@@ -273,19 +368,31 @@ function runSetup(argv) {
     console.log("OpenAudio setup\n");
 
     const { python, rejected } = detectRequestedPython(flags.python, run);
-    if (!python) {
+    const uv = findUv(run);
+    if (python) {
+        logOk("Python", `${python.versionText} (${python.pythonPath || python.label})`);
+    } else if (uv) {
+        logOk("Python", "not on PATH; uv will fetch a managed interpreter");
+    } else if (!findPipx(run)) {
         pythonMissingMessage(rejected, platform);
         return 1;
     }
-    logOk("Python", `${python.versionText} (${python.pythonPath || python.label})`);
 
     const existing = currentTarget(run);
-    if (existing.target && !flags.force) {
-        logOk("OpenAudio", `${existing.target.versionText || "installed"} via ${existing.target.label}`);
+    if (existing.target && !flags.force && !needsInstall(existing.target, run)) {
+        const version = probeTargetVersion(existing.target, run) || existing.target.versionText || "installed";
+        logOk("OpenAudio", `${version} via ${existing.target.label}`);
         console.log("\nOpenAudio is already installed. Use --force to reinstall.");
     } else {
-        let installed = installWithUv(python, run);
+        if (existing.target && !flags.force) {
+            console.log("\nExisting OpenAudio install is outdated or broken; reinstalling...");
+        }
+        const pythonArg = flags.python ? python?.pythonPath || flags.python : null;
+        let installed = installWithUv(run, { pythonArg });
         if (!installed) {
+            installed = installWithPipx(run);
+        }
+        if (!installed && python) {
             installed = installWithPip(python, run);
         }
         if (!installed) {
@@ -297,7 +404,14 @@ function runSetup(argv) {
         if (!target) {
             return 1;
         }
-        logOk("OpenAudio", `${target.versionText || "installed"} via ${target.label}`);
+        const version = probeTargetVersion(target, run) || target.versionText || "installed";
+        logOk("OpenAudio", `${version} via ${target.label}`);
+        if (needsInstall(target, run)) {
+            console.log(
+                "\nNote: an older or broken install still takes precedence over the one just installed.\n" +
+                    "Deactivate any virtual environment (or upgrade pyopenaudio inside it) and re-run setup.",
+            );
+        }
     }
 
     const systemReady = reportSystemDependencies({
@@ -329,6 +443,8 @@ function runDoctor() {
 
     if (python) {
         logOk("Python", `${python.versionText} (${python.pythonPath || python.label})`);
+    } else if (target) {
+        logOk("Python", "provided by the isolated tool install (uv/pipx)");
     } else {
         logWarn("Python", `missing (${MIN_PYTHON_TEXT}+ required)`);
         for (const unsupported of detected.rejected) {
@@ -340,7 +456,8 @@ function runDoctor() {
     logOk("uv", uv ? uv.versionText : "not installed (optional)");
 
     if (target) {
-        logOk("OpenAudio", `${target.versionText || "installed"} via ${target.label}`);
+        const version = probeTargetVersion(target, run) || target.versionText || "installed";
+        logOk("OpenAudio", `${version} via ${target.label}`);
     } else {
         logWarn("OpenAudio", "not installed");
         for (const note of notes) {
@@ -368,8 +485,15 @@ function runDoctor() {
 }
 
 module.exports = {
+    installWithPipx,
+    installWithUv,
+    launcherVersion,
+    needsInstall,
     parseSetupArgs,
+    parseVersionTuple,
     printSetupHelp,
+    probeTargetVersion,
     runDoctor,
     runSetup,
+    uvToolInstallArgs,
 };

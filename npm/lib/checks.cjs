@@ -129,6 +129,16 @@ function findUv(run = runCommand) {
     return { versionText: match ? match[1] : text || "installed" };
 }
 
+function findPipx(run = runCommand) {
+    const result = run("pipx", ["--version"]);
+    if (!result.ok) {
+        return null;
+    }
+    const text = (result.stdout || "").trim();
+    const match = /(\d+\.\d+\.\d+[^\s]*)/.exec(text);
+    return { versionText: match ? match[1] : text || "installed" };
+}
+
 function findFfmpeg(run = runCommand) {
     const result = run("ffmpeg", ["-version"]);
     if (!result.ok && !result.stdout) {
@@ -239,6 +249,7 @@ module.exports = {
     detectPython,
     ffmpegInstructions,
     findFfmpeg,
+    findPipx,
     findUv,
     findVlc,
     hasOpenAudio,
