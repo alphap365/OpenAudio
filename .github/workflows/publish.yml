@@ -14,11 +14,12 @@ on:
         required: true
         type: string
       target:
-        description: 'Where to publish. Pre-releases: TestPyPI only.'
+        description: 'Where to publish. TestPyPI uploads are currently disabled.'
         required: true
         type: choice
         options:
-          - testpypi
+          # TestPyPI is currently unused; its upload job is commented out below.
+          # - testpypi
           - pypi
 
 permissions:
@@ -75,11 +76,11 @@ jobs:
 
           is_pre = v_py.is_prerelease or v_py.is_devrelease
 
-          # Hard guard: pre-releases may only target TestPyPI.
+          # Hard guard: pre-releases are never published to production PyPI.
           if is_pre and target == "pypi":
               sys.exit(
-                  f"Refusing: {pyver} is a pre-release; publish to testpypi first, "
-                  "then a stable version to pypi."
+                  f"Refusing: {pyver} is a pre-release; "
+                  "re-enable TestPyPI or publish a stable version to PyPI."
               )
 
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
@@ -126,31 +127,34 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish-testpypi:
-    name: Publish to TestPyPI
-    needs: [validate, build]
-    if: inputs.target == 'testpypi'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    environment:
-      name: testpypi
-      url: https://test.pypi.org/p/pyopenaudio
-
-    permissions:
-      contents: read
-      id-token: write
-
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: python-distributions
-          path: dist
-
-      - name: Publish to TestPyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
+  # TestPyPI publishing is currently unused. Kept for reference; the
+  # `testpypi` option in the `target` input is commented out as well.
+  #
+  # publish-testpypi:
+  #   name: Publish to TestPyPI
+  #   needs: [validate, build]
+  #   if: inputs.target == 'testpypi'
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 10
+  #
+  #   environment:
+  #     name: testpypi
+  #     url: https://test.pypi.org/p/pyopenaudio
+  #
+  #   permissions:
+  #     contents: read
+  #     id-token: write
+  #
+  #   steps:
+  #     - uses: actions/download-artifact@v8
+  #       with:
+  #         name: python-distributions
+  #         path: dist
+  #
+  #     - name: Publish to TestPyPI
+  #       uses: pypa/gh-action-pypi-publish@release/v1
+  #       with:
+  #         repository-url: https://test.pypi.org/legacy/
 
   publish-pypi:
     name: Publish to PyPI
