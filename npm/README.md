@@ -1,0 +1,102 @@
+# OpenAudio npm launcher
+
+`@alphap365/openaudio` is a small launcher for the [OpenAudio](https://github.com/alphap365/OpenAudio)
+Python application. It does **not** bundle the app; it checks your environment,
+installs the Python package on request, and then forwards every argument to it.
+
+## Requirements
+
+| Dependency | Required | Notes |
+| --- | --- | --- |
+| Node.js | Yes | 18 or newer |
+| Python | Yes | 3.10 or newer, with `pip` |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Recommended | Used for an isolated install when present |
+| FFmpeg | Yes | Needed to convert downloads |
+| VLC | Optional | Needed for streaming playback |
+
+## Install
+
+```bash
+npm install --global @alphap365/openaudio
+openaudio setup
+openaudio
+```
+
+`openaudio setup` is a required first step:
+
+1. Finds a Python 3.10+ interpreter (`python`, `python3`, or `py -3` on Windows).
+2. Installs `pyopenaudio` with `uv tool install` if uv is available, otherwise
+   with `pip install --upgrade pyopenaudio`.
+3. Verifies the install and reports missing FFmpeg/VLC with the right install
+   command for your platform.
+
+Once setup succeeds, `openaudio` behaves exactly like the Python CLI:
+
+```bash
+openaudio                                             # interactive dashboard
+openaudio "https://open.spotify.com/album/..." -f flac
+openaudio --search "song name" -q 320k
+openaudio --version
+```
+
+### Try it without a global install
+
+```bash
+npx @alphap365/openaudio setup
+npx @alphap365/openaudio --version
+```
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `openaudio setup` | Check prerequisites, install/repair `pyopenaudio`, report system dependencies |
+| `openaudio setup --force` | Reinstall even if OpenAudio is already available |
+| `openaudio setup --python <path>` | Install using a specific interpreter |
+| `openaudio setup --install-system-deps` | Also install FFmpeg/VLC with winget on Windows |
+| `openaudio doctor` | Show the detected environment without changing anything |
+| `openaudio --launcher-help` | Show launcher-specific help |
+
+Everything else is passed through to the OpenAudio app, including `--help`.
+
+## How the launcher finds OpenAudio
+
+In order:
+
+1. `OPEN_AUDIO_PYTHON`, if set, must be an interpreter with `pyopenaudio`
+   installed.
+2. A Python on `PATH` that can `import openaudio` (this includes an activated
+   virtual environment), started as `python -m openaudio`.
+3. Console scripts in the usual install locations that are often missing from
+   `PATH`: `~/.local/bin` (uv/pipx) and `%APPDATA%\Python\Python*\Scripts`
+   (pip `--user` on Windows).
+4. An `openaudio` executable on `PATH`.
+
+The launcher refuses to execute its own npm shim, so it cannot recurse into
+itself.
+
+## Troubleshooting
+
+**"OpenAudio is not set up yet."** Run `openaudio setup`.
+
+**Setup says Python 3.10+ is required.** Install a newer Python, then rerun
+setup. On Windows: `winget install Python.Python.3.13`.
+
+**pip refuses to install into the system Python.** Install uv and rerun setup;
+uv creates an isolated tool environment:
+
+```bash
+uv tool install pyopenaudio
+```
+
+**`openaudio` is not recognized after `npm install -g`.** Your npm global binary
+directory is not on `PATH`. Use `npx @alphap365/openaudio`, or add the directory
+printed by `npm prefix --global` to `PATH`.
+
+**FFmpeg or VLC is missing.** `openaudio doctor` prints the install command for
+your platform. FFmpeg is required; VLC is only needed for streaming.
+
+## License
+
+MIT. The application source lives at
+[github.com/alphap365/OpenAudio](https://github.com/alphap365/OpenAudio).
