@@ -1,0 +1,626 @@
+"""Textual application shell: layout, tabs, and event dispatch."""
+
+import asyncio
+from typing import Dict, List, Optional, Tuple
+
+from PIL import Image as PILImage
+from rich.text import Text
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Center, Horizontal, Vertical, VerticalScroll
+from textual.events import Resize
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Header,
+    Input,
+    Label,
+    ProgressBar,
+    Static,
+)
+
+from openaudio import __version__
+from openaudio.core.config import get_download_options, load_config
+from openaudio.core.streaming import VLCStreamSession
+from openaudio.utils.system import get_default_music_dir
+
+from .download import DownloadTabMixin
+from .search import SearchTabMixin
+from .settings import SettingsTabMixin
+from .stream import StreamTabMixin
+from .styles import BANNER_BLOCK, CSS as APP_CSS
+from .widgets import AlbumArt, LyricLine, SeekBar
+
+class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTabMixin, App):
+
+    TITLE = f"OPENAUDIO v{__version__}"
+    SUB_TITLE = ""
+
+    CSS = APP_CSS
+
+    BINDINGS = [
+        Binding("1", "switch_tab('download')", "[ 1: Download ]", show=True),
+        Binding("2", "switch_tab('search')", "[ 2: Search ]", show=True),
+        Binding("3", "switch_tab('stream')", "[ 3: Stream ]", show=True),
+        Binding("4", "switch_tab('settings')", "[ 4: Settings ]", show=True),
+        Binding("f1", "switch_tab('download')", "", show=False),
+        Binding("f2", "switch_tab('search')", "", show=False),
+        Binding("f3", "switch_tab('stream')", "", show=False),
+        Binding("f4", "switch_tab('settings')", "", show=False),
+        Binding("tab", "next_tab", "", show=False),
+        Binding("ctrl+c", "quit_app", "[ Ctrl+C: Quit ]", show=True),
+    ]
+
+    def __init__(self):
+        super().__init__()
+        self.config = load_config()
+        self.download_options = get_download_options()
+        self.is_downloading = False
+        self.active_tab = "download"
+        self.stream_session: Optional[VLCStreamSession] = None
+        self.is_stream_loading = False
+        self._stream_generation = 0
+        self._stream_timer = None
+        self._stream_lyrics: List[Tuple[float, str]] = []
+        self._stream_lyric_times: List[float] = []
+        self._stream_lyric_index = -1
+        self._stream_lyric_widgets: List[LyricLine] = []
+        self._stream_lyrics_expanded = False
+        self._stream_art_cache: Dict[str, PILImage.Image] = {}
+        self.search_debounce_task: Optional[asyncio.Task] = None
+        self.search_results_cache: List[dict] = []
+        self._settings_status_timer = None
+        self._activity_status = "READY"
+        self._spinner_index = 0
+        self._spinner_frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+        self.selected_format = self.config.get("format", "mp3").lower()
+        self.selected_bitrate = self.config.get("bitrate", "320k")
+        self.embed_cover = self.config.get("embed_cover", True)
+        self.fetch_lyrics = self.config.get("fetch_lyrics", True)
+        self.romanize_lyrics = self.config.get("romanize_lyrics", True)
+        self.save_lrc = self.config.get("save_lrc", False)
+        self.overwrite = self.config.get("overwrite", False)
+        self.fill_missing_metadata = self.config.get("fill_missing_metadata", True)
+        self.search_source = str(self.config.get("search_source", "auto")).lower()
+        if self.search_source not in ("auto", "spotify", "ytmusic"):
+            self.search_source = "auto"
+        self.active_search_source = self.search_source
+        try:
+            self.concurrent_downloads = max(1, min(5, int(self.config.get("concurrent_downloads", 3))))
+        except Exception:
+            self.concurrent_downloads = 3
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+
+        with Horizontal(classes="top-tab-bar"):
+            yield Button("DOWNLOAD", id="tab-btn-download", classes="tab-btn-active")
+            yield Button("SEARCH", id="tab-btn-search", classes="tab-btn")
+            yield Button("STREAM", id="tab-btn-stream", classes="tab-btn")
+            yield Button("SETTINGS", id="tab-btn-settings", classes="tab-btn")
+
+        with Vertical(id="pane-download", classes="tab-pane-view"):
+            with Center():
+                yield Static(Text(BANNER_BLOCK, no_wrap=True), classes="banner-text")
+
+            with Center():
+                yield Input(
+                    placeholder="Enter Spotify or YouTube link, or type song name...",
+                    id="download-url-input",
+                    classes="center-input",
+                )
+
+            with Horizontal(classes="btn-row"):
+                yield Button("DOWNLOAD", id="btn-start-download", classes="btn-primary")
+                yield Button("CLEAR", id="btn-clear-input", classes="btn-secondary")
+
+            with Center():
+                with Vertical(id="download-monitor", classes="monitor-card hidden"):
+                    with Horizontal(classes="monitor-top"):
+                        yield Label("● READY", id="activity-indicator", classes="activity-indicator")
+                        yield Label("", id="monitor-counter", classes="monitor-counter")
+                    yield Label("DOWNLOADING", id="monitor-title", classes="monitor-header")
+                    yield Label("", id="track-info-label", classes="monitor-track")
+                    with Horizontal(classes="progress-row"):
+                        yield Label("TRACK", classes="progress-label")
+                        yield ProgressBar(total=100, show_eta=False, id="track-progress", classes="monitor-bar")
+                        yield Label("0%", id="track-percent", classes="progress-percent")
+                    with Horizontal(classes="progress-meta"):
+                        yield Label("", id="track-speed", classes="meta-item")
+                        yield Label("", id="track-eta", classes="meta-item")
+                    with Horizontal(classes="progress-row"):
+                        yield Label("PLAYLIST", classes="progress-label")
+                        yield ProgressBar(total=100, show_eta=False, id="batch-progress", classes="monitor-bar")
+                        yield Label("0%", id="batch-percent", classes="progress-percent")
+                    yield Label("0 / 0 tracks", id="batch-label", classes="batch-label")
+                    yield Label("", id="metrics-label", classes="monitor-metrics")
+
+        with Vertical(id="pane-search", classes="tab-pane-view hidden"):
+            yield Label("LIVE MUSIC SEARCH & DISCOVERY", classes="section-header")
+
+            with Center():
+                yield Input(
+                    placeholder="Search music live as you type...",
+                    id="live-search-input",
+                    classes="center-input",
+                )
+
+            yield Label(
+                "Start typing to search the selected catalog",
+                id="search-status",
+                classes="search-status search-status-idle",
+            )
+
+            with Center(classes="search-table-container"):
+                yield DataTable(id="search-data-table", classes="search-table", zebra_stripes=True)
+
+            with Horizontal(classes="btn-row search-actions"):
+                yield Button("DOWNLOAD", id="btn-download-search-selected", classes="btn-primary")
+                yield Button("STREAM", id="btn-stream-search-selected", classes="btn-primary")
+                yield Button("CLEAR", id="btn-clear-search", classes="btn-secondary")
+
+        with Vertical(id="pane-stream", classes="tab-pane-view hidden"):
+            with VerticalScroll(classes="stream-card"):
+                yield Label("STREAM A TRACK", id="stream-header", classes="section-header")
+                yield Input(
+                    placeholder="Enter a song query or single-track URL...",
+                    id="stream-track-input",
+                    classes="stream-input",
+                )
+                with Horizontal(classes="stream-row"):
+                    yield Button("PLAY", id="btn-stream-play", classes="stream-action btn-primary")
+                    yield Button("PAUSE", id="btn-stream-pause", classes="stream-action btn-secondary", disabled=True)
+                    yield Button("STOP", id="btn-stream-stop", classes="stream-action btn-secondary", disabled=True)
+                with Center(classes="stream-art-wrap"):
+                    yield AlbumArt(id="stream-art", classes="stream-art hidden")
+                yield Label("", id="stream-track-label", classes="stream-title hidden")
+                yield Label("", id="stream-artist-label", classes="stream-artist hidden")
+                yield Label("", id="stream-album-label", classes="stream-album hidden")
+                yield SeekBar(
+                    id="stream-seek-bar",
+                    classes="stream-seek-bar",
+                    disabled=True,
+                )
+                yield Label("00:00 / 00:00", id="stream-time-label", classes="stream-time")
+                yield Label(
+                    "",
+                    id="stream-lyrics-preview",
+                    classes="stream-lyrics-preview hidden",
+                )
+                yield Button(
+                    "SHOW FULL LYRICS",
+                    id="btn-stream-lyrics-toggle",
+                    classes="stream-lyrics-toggle hidden",
+                )
+                yield VerticalScroll(
+                    id="stream-lyrics-full",
+                    classes="stream-lyrics-full hidden",
+                )
+                yield Label(
+                    "Click a lyric line or the timeline to seek; ← / → fine-tune",
+                    id="stream-status",
+                    classes="stream-status stream-status-idle",
+                )
+
+        with Vertical(id="pane-settings", classes="tab-pane-view hidden"):
+            with Center():
+                with VerticalScroll(classes="settings-card"):
+                    yield Label("AUDIO FORMAT", classes="settings-subheader")
+                    with Horizontal(classes="toggle-row"):
+                        for fmt in ["mp3", "flac", "opus", "wav", "m4a"]:
+                            is_act = fmt == self.selected_format
+                            cls_name = "toggle-btn-active" if is_act else "toggle-btn"
+                            yield Button(fmt.upper(), id=f"fmt-{fmt}", classes=cls_name)
+
+                    bitrate_cls = "" if self.selected_format == "mp3" else "hidden"
+                    with Vertical(id="section-bitrate", classes=bitrate_cls):
+                        yield Label("BITRATE", classes="settings-subheader")
+                        with Horizontal(classes="toggle-row"):
+                            for br in ["320k", "256k", "192k", "128k"]:
+                                is_act = br == self.selected_bitrate
+                                cls_name = "toggle-btn-active" if is_act else "toggle-btn"
+                                yield Button(br, id=f"br-{br}", classes=cls_name)
+
+                    yield Label("CONCURRENT DOWNLOADS (1-5 SONGS)", classes="settings-subheader")
+                    with Horizontal(classes="toggle-row"):
+                        for c in [1, 2, 3, 4, 5]:
+                            is_act = c == self.concurrent_downloads
+                            cls_name = "toggle-btn-active" if is_act else "toggle-btn"
+                            yield Button(str(c), id=f"concurrent-{c}", classes=cls_name)
+
+                    yield Label("SEARCH & DISCOVERY", classes="settings-subheader")
+                    with Horizontal(classes="toggle-row"):
+                        for source, label in (
+                            ("auto", "AUTO"),
+                            ("spotify", "SPOTIFY"),
+                            ("ytmusic", "YTMUSIC"),
+                        ):
+                            is_act = source == self.search_source
+                            cls_name = "toggle-btn-active" if is_act else "toggle-btn"
+                            yield Button(label, id=f"source-{source}", classes=cls_name)
+
+                    fill_cls = "toggle-btn-active" if self.fill_missing_metadata else "toggle-btn"
+                    with Horizontal(classes="toggle-row"):
+                        yield Button(
+                            f"FILL MISSING METADATA: {'ON' if self.fill_missing_metadata else 'OFF'}",
+                            id="toggle-fill-tags",
+                            classes=fill_cls,
+                        )
+                    yield Label(
+                        "Live search and song-name lookups use this catalog. "
+                        "Direct links use their own service; audio comes from YouTube.",
+                        classes="settings-help",
+                    )
+
+                    yield Label("OUTPUT DIRECTORY", classes="settings-subheader")
+                    yield Input(
+                        value=str(self.config.get("output_dir", get_default_music_dir())),
+                        id="setting-output-dir",
+                        classes="settings-input",
+                    )
+
+                    yield Label("OPTIONS", classes="settings-subheader")
+                    with Horizontal(classes="toggle-row"):
+                        art_cls = "toggle-btn-active" if self.embed_cover else "toggle-btn"
+                        yield Button(f"ARTWORK: {'ON' if self.embed_cover else 'OFF'}", id="toggle-artwork", classes=art_cls)
+
+                        lyr_cls = "toggle-btn-active" if self.fetch_lyrics else "toggle-btn"
+                        yield Button(f"LYRICS: {'ON' if self.fetch_lyrics else 'OFF'}", id="toggle-lyrics", classes=lyr_cls)
+
+                        rom_cls = "toggle-btn-active" if self.romanize_lyrics else "toggle-btn"
+                        yield Button(
+                            f"ROMANIZE: {'ON' if self.romanize_lyrics else 'OFF'}",
+                            id="toggle-romanize",
+                            classes=rom_cls,
+                            disabled=not self.fetch_lyrics,
+                        )
+
+                    with Horizontal(classes="toggle-row"):
+                        lrc_cls = "toggle-btn-active" if self.save_lrc else "toggle-btn"
+                        yield Button(
+                            f"SAVE LRC: {'ON' if self.save_lrc else 'OFF'}",
+                            id="toggle-save-lrc",
+                            classes=lrc_cls,
+                            disabled=not self.fetch_lyrics,
+                        )
+
+                        ovr_cls = "toggle-btn-active" if self.overwrite else "toggle-btn"
+                        yield Button(f"OVERWRITE: {'ON' if self.overwrite else 'OFF'}", id="toggle-overwrite", classes=ovr_cls)
+
+                    yield Label(
+                        "Synced LRC export requires lyrics to be enabled. "
+                        "Romanize converts non-Latin lyrics (Indic, Arabic, "
+                        "Cyrillic, Korean, CJK, and more) to Latin letters.",
+                        classes="settings-help",
+                    )
+
+                    with Horizontal(classes="btn-row"):
+                        yield Button("SAVE SETTINGS", id="btn-save-settings", classes="btn-primary")
+
+                    yield Label("", id="settings-status-label", classes="settings-status")
+
+                    with Vertical(classes="settings-about"):
+                        yield Label("ABOUT", classes="settings-subheader")
+                        yield Label(
+                            f"OpenAudio v{__version__}", classes="about-version"
+                        )
+                        yield Label(
+                            "© 2026 OpenAudio · MIT License",
+                            classes="about-copyright",
+                        )
+                        with Horizontal(classes="about-row"):
+                            yield Button("GITHUB", id="btn-about-github", classes="about-link-btn")
+                            yield Button("REPORT ISSUE", id="btn-about-issues", classes="about-link-btn")
+                            yield Button("RELEASES", id="btn-about-releases", classes="about-link-btn")
+
+        yield Footer()
+
+    def on_mount(self) -> None:
+        table = self.query_one("#search-data-table", DataTable)
+        table.cursor_type = "row"
+        table.add_column("NO", width=4)
+        table.add_column("TITLE", width=24)
+        table.add_column("ARTIST", width=14)
+        table.add_column("DURATION", width=10)
+        table.add_column("SOURCE", width=8)
+        self._update_compact_layout(self.size.width)
+        self.set_interval(0.12, self._animate_activity)
+
+    def on_resize(self, event: Resize) -> None:
+        self._update_compact_layout(event.size.width)
+
+    def _update_compact_layout(self, width: int) -> None:
+        if width < 56:
+            self.add_class("compact-ui")
+        else:
+            self.remove_class("compact-ui")
+
+    def _set_activity(self, status: str) -> None:
+        self._activity_status = status
+        self._render_activity()
+
+    def _animate_activity(self) -> None:
+        if self._activity_status not in ("READY", "COMPLETE", "FAILED"):
+            self._spinner_index = (self._spinner_index + 1) % len(self._spinner_frames)
+        self._render_activity()
+
+    def _render_activity(self) -> None:
+        try:
+            label = self.query_one("#activity-indicator", Label)
+        except Exception:
+            return
+
+        symbols = {"READY": "●", "COMPLETE": "✓", "PARTIAL": "!", "FAILED": "✕"}
+        symbol = symbols.get(
+            self._activity_status,
+            self._spinner_frames[self._spinner_index],
+        )
+        label.update(f"{symbol} STATUS: {self._activity_status}")
+
+    def action_switch_tab(self, tab_name: str) -> None:
+        self.active_tab = tab_name
+
+        p_dl = self.query_one("#pane-download", Vertical)
+        p_sr = self.query_one("#pane-search", Vertical)
+        p_sm = self.query_one("#pane-stream", Vertical)
+        p_st = self.query_one("#pane-settings", Vertical)
+
+        b_dl = self.query_one("#tab-btn-download", Button)
+        b_sr = self.query_one("#tab-btn-search", Button)
+        b_sm = self.query_one("#tab-btn-stream", Button)
+        b_st = self.query_one("#tab-btn-settings", Button)
+
+        for p, b in [
+            (p_dl, b_dl),
+            (p_sr, b_sr),
+            (p_sm, b_sm),
+            (p_st, b_st),
+        ]:
+            p.add_class("hidden")
+            b.remove_class("tab-btn-active")
+            b.add_class("tab-btn")
+
+        if tab_name == "download":
+            p_dl.remove_class("hidden")
+            b_dl.remove_class("tab-btn")
+            b_dl.add_class("tab-btn-active")
+            self.query_one("#download-url-input", Input).focus()
+        elif tab_name == "search":
+            p_sr.remove_class("hidden")
+            b_sr.remove_class("tab-btn")
+            b_sr.add_class("tab-btn-active")
+            self.query_one("#live-search-input", Input).focus()
+        elif tab_name == "stream":
+            p_sm.remove_class("hidden")
+            b_sm.remove_class("tab-btn")
+            b_sm.add_class("tab-btn-active")
+            self.query_one("#stream-track-input", Input).focus()
+        elif tab_name == "settings":
+            p_st.remove_class("hidden")
+            b_st.remove_class("tab-btn")
+            b_st.add_class("tab-btn-active")
+
+    def action_next_tab(self) -> None:
+        order = ["download", "search", "stream", "settings"]
+        idx = order.index(self.active_tab)
+        next_idx = (idx + 1) % len(order)
+        self.action_switch_tab(order[next_idx])
+
+    def action_quit_app(self) -> None:
+        self.stop_stream(update_ui=False)
+        self.exit()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        btn_id = event.button.id
+        if not btn_id:
+            return
+        if btn_id.startswith(("fmt-", "br-", "concurrent-", "source-")) or btn_id in {
+            "toggle-fill-tags",
+            "toggle-artwork",
+            "toggle-lyrics",
+            "toggle-save-lrc",
+            "toggle-overwrite",
+        }:
+            self._mark_settings_unsaved()
+
+        if btn_id == "tab-btn-download":
+            self.action_switch_tab("download")
+        elif btn_id == "tab-btn-search":
+            self.action_switch_tab("search")
+        elif btn_id == "tab-btn-stream":
+            self.action_switch_tab("stream")
+        elif btn_id == "tab-btn-settings":
+            self.action_switch_tab("settings")
+
+        elif btn_id == "btn-start-download":
+            input_w = self.query_one("#download-url-input", Input)
+            query = input_w.value.strip()
+            if query:
+                self.start_download_task(query)
+        elif btn_id == "btn-clear-input":
+            input_w = self.query_one("#download-url-input", Input)
+            input_w.value = ""
+            input_w.focus()
+
+        elif btn_id == "btn-download-search-selected":
+            self.download_selected_search_track()
+        elif btn_id == "btn-stream-search-selected":
+            self.stream_selected_search_track()
+        elif btn_id == "btn-clear-search":
+            input_w = self.query_one("#live-search-input", Input)
+            input_w.value = ""
+            table = self.query_one("#search-data-table", DataTable)
+            table.clear()
+            self.search_results_cache = []
+            self._set_search_status(
+                "Start typing to search the selected catalog", "idle"
+            )
+            input_w.focus()
+        elif btn_id == "btn-stream-play":
+            self.start_stream()
+        elif btn_id == "btn-stream-pause":
+            self.toggle_stream_pause()
+        elif btn_id == "btn-stream-stop":
+            self.stop_stream()
+        elif btn_id == "btn-stream-lyrics-toggle":
+            self._toggle_stream_lyrics_expanded()
+
+        elif btn_id.startswith("fmt-"):
+            fmt = btn_id.replace("fmt-", "")
+            self.selected_format = fmt
+            for f in ["mp3", "flac", "opus", "wav", "m4a"]:
+                btn = self.query_one(f"#fmt-{f}", Button)
+                if f == fmt:
+                    btn.remove_class("toggle-btn")
+                    btn.add_class("toggle-btn-active")
+                else:
+                    btn.remove_class("toggle-btn-active")
+                    btn.add_class("toggle-btn")
+
+            bitrate_section = self.query_one("#section-bitrate", Vertical)
+            if fmt == "mp3":
+                bitrate_section.remove_class("hidden")
+            else:
+                bitrate_section.add_class("hidden")
+
+        elif btn_id.startswith("br-"):
+            br = btn_id.replace("br-", "")
+            self.selected_bitrate = br
+            for b in ["320k", "256k", "192k", "128k"]:
+                btn = self.query_one(f"#br-{b}", Button)
+                if b == br:
+                    btn.remove_class("toggle-btn")
+                    btn.add_class("toggle-btn-active")
+                else:
+                    btn.remove_class("toggle-btn-active")
+                    btn.add_class("toggle-btn")
+
+        elif btn_id.startswith("concurrent-"):
+            c_val = int(btn_id.replace("concurrent-", ""))
+            self.concurrent_downloads = max(1, min(5, c_val))
+            for c in [1, 2, 3, 4, 5]:
+                btn = self.query_one(f"#concurrent-{c}", Button)
+                if c == self.concurrent_downloads:
+                    btn.remove_class("toggle-btn")
+                    btn.add_class("toggle-btn-active")
+                else:
+                    btn.remove_class("toggle-btn-active")
+                    btn.add_class("toggle-btn")
+
+        elif btn_id.startswith("source-"):
+            source = btn_id.replace("source-", "")
+            if source in ("auto", "spotify", "ytmusic"):
+                self.search_source = source
+                for candidate in ("auto", "spotify", "ytmusic"):
+                    btn = self.query_one(f"#source-{candidate}", Button)
+                    if candidate == source:
+                        btn.remove_class("toggle-btn")
+                        btn.add_class("toggle-btn-active")
+                    else:
+                        btn.remove_class("toggle-btn-active")
+                        btn.add_class("toggle-btn")
+
+        elif btn_id == "toggle-fill-tags":
+            self.fill_missing_metadata = not self.fill_missing_metadata
+            btn = self.query_one("#toggle-fill-tags", Button)
+            btn.label = (
+                f"FILL MISSING METADATA: {'ON' if self.fill_missing_metadata else 'OFF'}"
+            )
+            self._update_toggle_style(btn, self.fill_missing_metadata)
+
+        elif btn_id == "toggle-artwork":
+            self.embed_cover = not self.embed_cover
+            btn = self.query_one("#toggle-artwork", Button)
+            btn.label = f"ARTWORK: {'ON' if self.embed_cover else 'OFF'}"
+            self._update_toggle_style(btn, self.embed_cover)
+
+        elif btn_id == "toggle-lyrics":
+            self.fetch_lyrics = not self.fetch_lyrics
+            btn = self.query_one("#toggle-lyrics", Button)
+            btn.label = f"LYRICS: {'ON' if self.fetch_lyrics else 'OFF'}"
+            self._update_toggle_style(btn, self.fetch_lyrics)
+            self.query_one("#toggle-save-lrc", Button).disabled = (
+                not self.fetch_lyrics
+            )
+            self.query_one("#toggle-romanize", Button).disabled = (
+                not self.fetch_lyrics
+            )
+
+        elif btn_id == "toggle-romanize":
+            self.romanize_lyrics = not self.romanize_lyrics
+            btn = self.query_one("#toggle-romanize", Button)
+            btn.label = f"ROMANIZE: {'ON' if self.romanize_lyrics else 'OFF'}"
+            self._update_toggle_style(btn, self.romanize_lyrics)
+            self._refresh_stream_lyric_text()
+
+        elif btn_id == "toggle-save-lrc":
+            self.save_lrc = not self.save_lrc
+            btn = self.query_one("#toggle-save-lrc", Button)
+            btn.label = f"SAVE LRC: {'ON' if self.save_lrc else 'OFF'}"
+            self._update_toggle_style(btn, self.save_lrc)
+
+        elif btn_id == "toggle-overwrite":
+            self.overwrite = not self.overwrite
+            btn = self.query_one("#toggle-overwrite", Button)
+            btn.label = f"OVERWRITE: {'ON' if self.overwrite else 'OFF'}"
+            self._update_toggle_style(btn, self.overwrite)
+
+        elif btn_id == "btn-save-settings":
+            self.save_settings_from_ui()
+        elif btn_id in {"btn-about-github", "btn-about-issues", "btn-about-releases"}:
+            self._open_about_link(btn_id.removeprefix("btn-about-"))
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "download-url-input":
+            query = event.value.strip()
+            if query:
+                self.start_download_task(query)
+        elif event.input.id == "live-search-input":
+            query = event.value.strip()
+            if query:
+                self.execute_live_search(query)
+        elif event.input.id == "stream-track-input":
+            query = event.value.strip()
+            if query:
+                self.start_stream()
+
+    def on_unmount(self) -> None:
+        self.stop_stream(update_ui=False)
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "setting-output-dir":
+            initial_output_dir = str(
+                self.config.get("output_dir", get_default_music_dir())
+            )
+            if event.value != initial_output_dir:
+                self._mark_settings_unsaved()
+        elif event.input.id == "live-search-input":
+            query = event.value.strip()
+            if self.search_debounce_task:
+                self.search_debounce_task.cancel()
+
+            if len(query) >= 2:
+                self._set_search_status("SEARCHING CATALOG...", "busy")
+                self.search_debounce_task = asyncio.create_task(self._debounced_search(query))
+            elif not query:
+                table = self.query_one("#search-data-table", DataTable)
+                table.clear()
+                self.search_results_cache = []
+                self._set_search_status(
+                    "Start typing to search the selected catalog",
+                    "idle",
+                )
+            else:
+                self._set_search_status("TYPE AT LEAST 2 CHARACTERS", "idle")
+
+def run_interactive_tui() -> None:
+    app = OpenAudioApp()
+    app.run()
+
+class OpenAudioTUI:
+
+    @classmethod
+    def start(cls) -> None:
+        run_interactive_tui()

@@ -1,0 +1,218 @@
+"""Reusable widgets and modal dialogs for the Textual interface."""
+
+from dataclasses import dataclass
+from typing import Optional, Sequence
+
+from rich.text import Text
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.events import Click, MouseDown
+from textual.message import Message
+from textual.screen import ModalScreen
+from textual.widget import Widget
+from textual.widgets import Button, Static
+from textual_image.widget import Image as _AutoImage
+
+
+class SeekBar(Widget):
+    BINDINGS = [
+        Binding("left", "seek_backward", "", show=False),
+        Binding("right", "seek_forward", "", show=False),
+    ]
+    can_focus = True
+
+    class SeekRequested(Message):
+        def __init__(self, seconds: float) -> None:
+            super().__init__()
+            self.seconds = seconds
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.current_seconds = 0.0
+        self.duration_seconds = 0.0
+
+    def render(self) -> Text:
+        width = max(1, self.size.width)
+        if self.duration_seconds <= 0:
+            return Text("─" * width, style="#555555")
+
+        position = round(
+            min(1.0, max(0.0, self.current_seconds / self.duration_seconds))
+            * (width - 1)
+        )
+        cells = ["─"] * width
+        for index in range(position):
+            cells[index] = "━"
+        cells[position] = "●"
+        bar = Text("".join(cells), style="#555555")
+        if position:
+            bar.stylize("#ffffff", 0, position)
+        bar.stylize("bold #ffffff", position, position + 1)
+        return bar
+
+    def update_playback(self, current_ms: int, duration_ms: int) -> None:
+        self.current_seconds = max(0, current_ms) / 1000
+        self.duration_seconds = max(0, duration_ms) / 1000
+        self.refresh()
+
+    def on_mouse_down(self, event: MouseDown) -> None:
+        self.focus()
+        if event.button == 1:
+            self._seek_to_x(event.x)
+            event.stop()
+
+    def action_seek_backward(self) -> None:
+        self._request_seek(self.current_seconds - 5)
+
+    def action_seek_forward(self) -> None:
+        self._request_seek(self.current_seconds + 5)
+
+    def _seek_to_x(self, x: int) -> None:
+        if self.duration_seconds <= 0:
+            return
+        fraction = min(1.0, max(0.0, x / max(1, self.size.width - 1)))
+        self._request_seek(fraction * self.duration_seconds)
+
+    def _request_seek(self, seconds: float) -> None:
+        if self.duration_seconds <= 0:
+            return
+        target = min(self.duration_seconds, max(0.0, seconds))
+        self.post_message(self.SeekRequested(target))
+
+
+@dataclass(frozen=True)
+class DialogAction:
+    value: str
+    label: str
+
+
+class ActionDialog(ModalScreen[Optional[str]]):
+    CSS = """
+    .action-dialog-screen {
+        align: center middle;
+        background: #000000 80%;
+    }
+
+    .action-dialog {
+        width: 70;
+        max-width: 90%;
+        height: auto;
+        border: solid #ffffff;
+        background: #000000;
+        padding: 1 2;
+    }
+
+    .dialog-title {
+        width: 100%;
+        text-style: bold;
+        text-align: center;
+        margin-bottom: 1;
+    }
+
+    .dialog-message {
+        width: 100%;
+        text-align: center;
+        margin-bottom: 1;
+    }
+
+    .dialog-actions {
+        align: center middle;
+        width: 100%;
+        height: 3;
+    }
+
+    .dialog-action-button {
+        width: 1fr;
+        min-width: 12;
+        margin: 0 1;
+    }
+    """
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
+
+    def __init__(
+        self,
+        title: str,
+        message: str,
+        actions: Sequence[DialogAction],
+        cancel_value: Optional[str] = None,
+    ) -> None:
+        if not actions:
+            raise ValueError("An action dialog requires at least one action")
+        action_values = [action.value for action in actions]
+        if len(set(action_values)) != len(action_values):
+            raise ValueError("Dialog action values must be unique")
+        if cancel_value is not None and cancel_value not in action_values:
+            raise ValueError("The cancel value must match a dialog action")
+
+        super().__init__(classes="action-dialog-screen")
+        self.title_text = title
+        self.message = message
+        self.actions = tuple(actions)
+        self.cancel_value = cancel_value
+        self._button_actions = {
+            f"dialog-action-{index}": action.value
+            for index, action in enumerate(self.actions)
+        }
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="action-dialog"):
+            yield Static(Text(self.title_text), classes="dialog-title")
+            yield Static(Text(self.message), classes="dialog-message")
+            with Horizontal(classes="dialog-actions"):
+                for index, action in enumerate(self.actions):
+                    yield Button(
+                        action.label.upper(),
+                        id=f"dialog-action-{index}",
+                        classes="dialog-action-button",
+                    )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        action = self._button_actions.get(event.button.id)
+        if action is not None:
+            self.dismiss(action)
+
+    def action_cancel(self) -> None:
+        if self.cancel_value is not None:
+            self.dismiss(self.cancel_value)
+
+
+class FilenameConflictScreen(ActionDialog):
+    def __init__(self, path_name: str, allow_replace: bool) -> None:
+        actions = [
+            DialogAction("skip", "Skip"),
+            DialogAction("duplicate", "Duplicate"),
+        ]
+        if allow_replace:
+            actions.append(DialogAction("replace", "Replace"))
+        super().__init__(
+            title="Filename conflict",
+            message=f"'{path_name}' is already in use.\nChoose what to do:",
+            actions=actions,
+            cancel_value="skip",
+        )
+
+# textual-image's auto-selecting image widget: Sixel or the Kitty/iTerm
+# graphics protocol where the terminal supports it (full-resolution pixels),
+# half-cell blocks otherwise. It cannot be subclassed without repeating its
+# renderable class kwarg, so AlbumArt is a plain alias; set the cover with
+# ``widget.image = <PIL image>`` and size it via ``widget.styles.width/height``.
+AlbumArt = _AutoImage
+
+
+class LyricLine(Static):
+    """One synced lyric line that seeks playback when clicked."""
+
+    class SeekRequested(Message):
+        def __init__(self, seconds: float) -> None:
+            super().__init__()
+            self.seconds = seconds
+
+    def __init__(self, text: str, seconds: float, **kwargs) -> None:
+        super().__init__(text, markup=False, **kwargs)
+        self.seconds = seconds
+
+    def on_click(self, event: Click) -> None:
+        self.post_message(self.SeekRequested(self.seconds))
+        event.stop()
