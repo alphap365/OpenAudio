@@ -1,6 +1,8 @@
 import asyncio
 import threading
 
+from PIL import Image as PILImage
+
 from openaudio.core.models import (
     DownloadOptions,
     DownloadProgress,
@@ -11,8 +13,10 @@ from openaudio.core.models import (
 from openaudio.ui import tui
 from openaudio.ui.tui import (
     ActionDialog,
+    AlbumArt,
     DialogAction,
     FilenameConflictScreen,
+    LyricLine,
     OpenAudioApp,
     SeekBar,
 )
@@ -21,8 +25,8 @@ from textual.containers import VerticalScroll
 
 
 def test_download_status_is_shown_by_dynamic_activity_indicator(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_status():
         app = OpenAudioApp()
@@ -39,8 +43,8 @@ def test_download_status_is_shown_by_dynamic_activity_indicator(monkeypatch):
 
 
 def test_search_table_does_not_overflow_with_long_results(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_layout():
         for width in (40, 56, 80):
@@ -92,8 +96,8 @@ def test_search_table_does_not_overflow_with_long_results(monkeypatch):
 
 
 def test_search_result_requires_an_explicit_action(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_selection_flow():
         app = OpenAudioApp()
@@ -138,8 +142,8 @@ def test_search_result_requires_an_explicit_action(monkeypatch):
 
 
 def test_search_failure_is_not_reported_as_empty_results(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     def fail_search(*args, **kwargs):
         raise RuntimeError("catalog unavailable")
@@ -176,8 +180,8 @@ def test_search_failure_is_not_reported_as_empty_results(monkeypatch):
 
 
 def test_top_tabs_fit_and_stay_centered_at_common_terminal_widths(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_layout():
         for width in (40, 56, 72, 80, 120):
@@ -207,8 +211,8 @@ def test_top_tabs_fit_and_stay_centered_at_common_terminal_widths(monkeypatch):
 
 
 def test_stream_tab_has_single_track_controls_and_seeking(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_stream_tab():
         app = OpenAudioApp()
@@ -227,8 +231,8 @@ def test_stream_tab_has_single_track_controls_and_seeking(monkeypatch):
 
 
 def test_stream_lyrics_preview_and_full_view_follow_the_current_line(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_lyrics():
         app = OpenAudioApp()
@@ -280,8 +284,8 @@ def test_stream_lyrics_preview_and_full_view_follow_the_current_line(monkeypatch
 
 
 def test_expanded_lyrics_keep_the_stream_card_frame_inside_the_pane(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_frame():
         app = OpenAudioApp()
@@ -311,8 +315,8 @@ def test_expanded_lyrics_keep_the_stream_card_frame_inside_the_pane(monkeypatch)
 
 
 def test_romanize_setting_transliterates_stream_lyrics(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_romanize():
         app = OpenAudioApp()
@@ -333,6 +337,13 @@ def test_romanize_setting_transliterates_stream_lyrics(monkeypatch):
 
             app.action_switch_tab("settings")
             await pilot.pause()
+            # The settings card scrolls on short terminals; bring the
+            # romanize toggle fully into view before clicking it.
+            card = app.query_one(".settings-card", VerticalScroll)
+            card.scroll_to_widget(
+                app.query_one("#toggle-romanize", Button), animate=False
+            )
+            await pilot.pause()
             await pilot.click("#toggle-romanize")
             await pilot.pause(0.6)
 
@@ -347,8 +358,8 @@ def test_romanize_setting_transliterates_stream_lyrics(monkeypatch):
 
 
 def test_stream_lyrics_without_synced_content_shows_message(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_fallback():
         app = OpenAudioApp()
@@ -368,8 +379,8 @@ def test_stream_lyrics_without_synced_content_shows_message(monkeypatch):
 
 
 def test_stream_seek_bar_supports_mouse_and_arrow_keys(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_seek_controls():
         app = OpenAudioApp()
@@ -393,6 +404,7 @@ def test_stream_seek_bar_supports_mouse_and_arrow_keys(monkeypatch):
             app.stream_session = FakeSession()
             app._refresh_stream_progress = lambda: None
             app.action_switch_tab("stream")
+            await pilot.pause()
             seek_bar = app.query_one("#stream-seek-bar", SeekBar)
             seek_bar.disabled = False
             seek_bar.update_playback(20_000, 100_000)
@@ -414,9 +426,155 @@ def test_stream_seek_bar_supports_mouse_and_arrow_keys(monkeypatch):
     asyncio.run(verify_seek_controls())
 
 
+def test_stream_ready_shows_centered_artwork_and_metadata(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_ready_state():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 50)) as pilot:
+            app.action_switch_tab("stream")
+            await pilot.pause()
+
+            # Metadata labels stay hidden until a track is actually playing.
+            for selector in (
+                "#stream-track-label",
+                "#stream-artist-label",
+                "#stream-album-label",
+                "#stream-art",
+            ):
+                assert app.query_one(selector).has_class("hidden")
+
+            class FakeSession:
+                vlc = type(
+                    "FakeVLC",
+                    (),
+                    {
+                        "State": type(
+                            "State",
+                            (),
+                            {
+                                "Playing": object(),
+                                "Ended": object(),
+                                "Error": object(),
+                            },
+                        )
+                    },
+                )
+                state = vlc.State.Playing
+                current_time_ms = 0
+                duration_ms = 100_000
+
+                def close(self):
+                    pass
+
+            # Avoid the lyrics worker hitting the network in this test.
+            app.fetch_lyrics = False
+            track = TrackMetadata(
+                title="Song Title",
+                artists=["The Artist"],
+                album="The Album",
+                release_year="2024",
+                source_provider="spotify",
+                cover_url=None,
+            )
+            app._on_stream_ready(FakeSession(), track, app._stream_generation)
+
+            art = app.query_one("#stream-art", AlbumArt)
+            for _ in range(30):
+                await pilot.pause(0.1)
+                if not art.has_class("hidden"):
+                    break
+            assert not art.has_class("hidden")
+
+            assert app.query_one("#stream-header", Label).render().plain == (
+                "NOW PLAYING"
+            )
+            assert app.query_one("#stream-track-label", Label).render().plain == (
+                "Song Title"
+            )
+            assert app.query_one("#stream-artist-label", Label).render().plain == (
+                "The Artist"
+            )
+            assert app.query_one("#stream-album-label", Label).render().plain == (
+                "The Album · 2024 · SPOTIFY"
+            )
+
+            # No cover URL: the placeholder image is shown, sized to the
+            # responsive artwork cell block for this terminal width.
+            assert isinstance(art.image, PILImage.Image)
+            assert art.image.size == (300, 300)
+            assert art.region.width == 24
+            assert art.region.height == 12
+
+            # The artwork is horizontally centered in the screen.
+            center_x = (art.region.x + art.region.right) // 2
+            assert abs(center_x - 40) <= 2
+
+    asyncio.run(verify_ready_state())
+
+
+def test_clicking_a_lyric_line_seeks_to_its_timestamp(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_lyric_seek():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 40)) as pilot:
+            app.action_switch_tab("stream")
+            await pilot.pause()
+
+            calls = []
+
+            class FakeSession:
+                vlc = type(
+                    "FakeVLC",
+                    (),
+                    {"State": type("State", (), {"Playing": object()})},
+                )
+                state = vlc.State.Playing
+                current_time_ms = 0
+                duration_ms = 100_000
+
+                def seek_to(self, seconds):
+                    calls.append(seconds)
+
+                def close(self):
+                    pass
+
+            app.stream_session = FakeSession()
+            app._refresh_stream_progress = lambda: None
+            lines = [
+                (0.0, "First line"),
+                (5.0, "Second line"),
+                (10.0, "Third line"),
+            ]
+            app._on_stream_lyrics_ready(lines, None, app._stream_generation)
+            await pilot.pause()
+            await pilot.pause()
+
+            target = app._stream_lyric_widgets[1]
+            assert isinstance(target, LyricLine)
+            assert target.seconds == 5.0
+
+            app._set_stream_lyrics_expanded(True)
+            await pilot.pause()
+            await pilot.pause()
+
+            await pilot.click(target)
+            await pilot.pause()
+
+            assert calls == [5.0]
+            assert app.query_one("#stream-status", Label).render().plain == (
+                "SEEKED TO 00:05"
+            )
+
+    asyncio.run(verify_lyric_seek())
+
+
 def test_search_results_can_be_streamed_directly(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_search_stream():
         app = OpenAudioApp()
@@ -463,8 +621,8 @@ def test_search_results_can_be_streamed_directly(monkeypatch):
 
 
 def test_settings_option_rows_fit_inside_card_at_narrow_widths(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_layout():
         for width in (40, 56, 80):
@@ -534,12 +692,14 @@ def test_settings_option_rows_fit_inside_card_at_narrow_widths(monkeypatch):
 
 
 def test_settings_edits_apply_only_after_a_successful_save(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
     options = iter(
         (DownloadOptions(format="mp3"), DownloadOptions(format="flac"))
     )
-    monkeypatch.setattr(tui, "get_download_options", lambda: next(options))
-    monkeypatch.setattr(tui, "save_config", lambda config: tui.CONFIG_FILE)
+    next_options = lambda: next(options)  # noqa: E731
+    monkeypatch.setattr(tui.app, "get_download_options", next_options)
+    monkeypatch.setattr(tui.settings, "get_download_options", next_options)
+    monkeypatch.setattr(tui.settings, "save_config", lambda config: tui.CONFIG_FILE)
 
     async def verify_save_flow():
         app = OpenAudioApp()
@@ -575,9 +735,9 @@ def test_settings_edits_apply_only_after_a_successful_save(monkeypatch):
 
 
 def test_failed_settings_save_does_not_apply_draft_values(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
-    monkeypatch.setattr(tui, "save_config", lambda config: None)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.settings, "save_config", lambda config: None)
 
     async def verify_failed_save():
         app = OpenAudioApp()
@@ -601,11 +761,82 @@ def test_failed_settings_save_does_not_apply_draft_values(monkeypatch):
     asyncio.run(verify_failed_save())
 
 
+def test_settings_about_section_shows_copyright_and_opens_links(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+    opened = []
+
+    def fake_open(url):
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr(tui.settings.webbrowser, "open", fake_open)
+
+    async def verify_about():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 100)) as pilot:
+            app.action_switch_tab("settings")
+            await pilot.pause()
+
+            assert app.query_one(".about-copyright", Label).render().plain == (
+                "© 2026 OpenAudio · MIT License"
+            )
+            assert app.query_one(".about-version", Label).render().plain.startswith(
+                "OpenAudio v"
+            )
+
+            await pilot.click("#btn-about-issues")
+            await pilot.pause()
+            assert opened == ["https://github.com/alphap365/OpenAudio/issues/new"]
+            assert app.query_one("#settings-status-label", Label).render().plain == (
+                "OPENED IN BROWSER"
+            )
+
+            await pilot.click("#btn-about-github")
+            await pilot.pause()
+            assert opened[-1] == "https://github.com/alphap365/OpenAudio"
+
+            await pilot.click("#btn-about-releases")
+            await pilot.pause()
+            assert opened[-1] == "https://github.com/alphap365/OpenAudio/releases"
+
+    asyncio.run(verify_about())
+
+
+def test_settings_card_scrolls_on_short_terminals(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_settings_frame():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 40)) as pilot:
+            app.action_switch_tab("settings")
+            await pilot.pause()
+            await pilot.pause()
+
+            pane = app.query_one("#pane-settings")
+            card = app.query_one(".settings-card")
+
+            # The bordered card must stay inside the pane and scroll its own
+            # content, keeping SAVE and the About section reachable.
+            assert card.region.y >= pane.region.y
+            assert card.region.bottom <= pane.region.bottom
+            assert card.max_scroll_y > 0
+
+            issues_button = app.query_one("#btn-about-issues", Button)
+            card.scroll_to_widget(issues_button, animate=False)
+            await pilot.pause()
+            await pilot.pause()
+            assert issues_button.region.bottom <= app.screen.size.height
+
+    asyncio.run(verify_settings_frame())
+
+
 def test_lrc_option_requires_lyrics_to_be_enabled(monkeypatch):
     monkeypatch.setattr(
-        tui, "load_config", lambda: {"fetch_lyrics": False, "save_lrc": True}
+        tui.app, "load_config", lambda: {"fetch_lyrics": False, "save_lrc": True}
     )
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_dependency():
         app = OpenAudioApp()
@@ -628,8 +859,8 @@ def test_lrc_option_requires_lyrics_to_be_enabled(monkeypatch):
 
 
 def test_track_and_playlist_progress_bars_show_matching_percentages(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_progress():
         app = OpenAudioApp()
@@ -671,8 +902,8 @@ def test_track_and_playlist_progress_bars_show_matching_percentages(monkeypatch)
 
 
 def test_batch_progress_explains_done_active_and_queued_tracks(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_queue_counts():
         app = OpenAudioApp()
@@ -687,8 +918,8 @@ def test_batch_progress_explains_done_active_and_queued_tracks(monkeypatch):
 
 
 def test_partial_download_is_not_reported_as_complete(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_partial_status():
         app = OpenAudioApp()
@@ -707,8 +938,8 @@ def test_partial_download_is_not_reported_as_complete(monkeypatch):
 
 
 def test_download_completion_reports_skips_and_failure_details(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_outcome_summary():
         app = OpenAudioApp()
@@ -735,9 +966,9 @@ def test_download_completion_reports_skips_and_failure_details(monkeypatch):
 
 
 def test_download_worker_counts_skips_and_failures_separately(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
     monkeypatch.setattr(
-        tui,
+        tui.app,
         "get_download_options",
         lambda: DownloadOptions(concurrent_downloads=1),
     )
@@ -813,8 +1044,8 @@ def test_download_worker_counts_skips_and_failures_separately(monkeypatch):
 
 
 def test_filename_conflict_dialog_hides_replace_when_overwrite_is_off(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_actions():
         app = OpenAudioApp()
@@ -838,8 +1069,8 @@ def test_filename_conflict_dialog_hides_replace_when_overwrite_is_off(monkeypatc
 def test_action_dialog_displays_custom_actions_and_returns_selected_value(
     monkeypatch,
 ):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_dialog():
         app = OpenAudioApp()
@@ -864,8 +1095,8 @@ def test_action_dialog_displays_custom_actions_and_returns_selected_value(
 
 
 def test_filename_conflict_dialog_returns_choice_to_download_worker(monkeypatch):
-    monkeypatch.setattr(tui, "load_config", lambda: {})
-    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
 
     async def verify_worker_prompt():
         app = OpenAudioApp()
