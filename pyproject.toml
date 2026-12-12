@@ -48,6 +48,7 @@ dependencies = [
     # spotipyfree -> spotapi imports websockets directly but only declares it
     # under the optional "websocket" extra, so we must pin it ourselves.
     "websockets>=14.0",
+    "anyascii>=0.3.2",
 ]
 
 [project.urls]

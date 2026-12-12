@@ -113,7 +113,14 @@ In **Search & Discover**, select a result and press **STREAM** to play it
 without re-entering the track. In the **Stream** tab, enter a query or track
 URL and press **PLAY**; use **PAUSE** and **STOP** as needed. Click the
 timeline to seek, or focus it and press the left/right arrow keys to seek in
-five-second steps.
+five-second steps. When **LYRICS** is enabled in Settings and synced lyrics are
+available, the Stream tab shows the previous, current, and next lines under the
+timeline; press **SHOW FULL LYRICS** to expand the full lyric sheet, which keeps
+the current line highlighted and in view as playback moves on. Non-Latin lyrics
+(Gurmukhi, Devanagari, Arabic, Persian, Urdu, Hebrew, Cyrillic, Greek, Korean,
+Japanese, Chinese, Thai, Tamil, Bengali, Telugu, and more) are shown in Latin
+letters by default so they render in any terminal font; turn **ROMANIZE** off in
+Settings to show the original script.
 
 #### 2. Command Line Examples
 
