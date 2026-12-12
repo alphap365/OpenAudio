@@ -1,16 +1,17 @@
 import asyncio
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import threading
 from pathlib import Path
 from time import monotonic
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Center, Horizontal, Vertical
+from textual.containers import Center, Horizontal, Vertical, VerticalScroll
 from textual.events import MouseDown, Resize
 from textual.message import Message
 from textual.screen import ModalScreen
@@ -33,8 +34,10 @@ from openaudio.core.config import (
     load_config,
     save_config,
 )
+from openaudio.core.lyrics import LyricsFetcher
 from openaudio.core.models import DownloadProgress, PlaylistInfo, TrackMetadata, TrackStatus
 from openaudio.core.pipeline import DownloadPipeline
+from openaudio.core.romanize import romanize_text
 from openaudio.core.sequencer import FilenameCollisionCoordinator
 from openaudio.core.streaming import AudioStreamer, VLCStreamSession
 from openaudio.utils.formatting import format_duration
@@ -625,9 +628,13 @@ class OpenAudioApp(App):
         padding: 1 2;
         width: 1fr;
         max-width: 78;
+        /* The card is its own scroll viewport so its border stays on screen
+           when the lyrics expand on a short terminal. If the card grew with
+           its content, the pane would scroll it and cut the frame open. */
         height: auto;
+        max-height: 100%;
         margin: 0 0 1 0;
-        align: center middle;
+        scrollbar-size-vertical: 1;
     }
 
     .stream-input {
@@ -691,6 +698,63 @@ class OpenAudioApp(App):
 
     .stream-status-error {
         color: #f87171;
+    }
+
+    .stream-lyrics-preview {
+        width: 100%;
+        height: 3;
+        min-height: 3;
+        max-height: 3;
+        margin: 1 0 0 0;
+        text-align: center;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .stream-lyrics-toggle {
+        width: 100%;
+        height: 1;
+        min-height: 1;
+        max-height: 1;
+        padding: 0;
+        margin: 1 0 0 0;
+        border: none;
+        background: transparent;
+        color: #8a8a8a;
+        text-style: none;
+    }
+
+    .stream-lyrics-toggle:hover,
+    .stream-lyrics-toggle:focus {
+        border: none;
+        background: transparent;
+        color: #ffffff;
+        text-style: bold;
+    }
+
+    .stream-lyrics-full {
+        width: 100%;
+        height: auto;
+        min-height: 3;
+        max-height: 14;
+        margin: 1 0 0 0;
+        padding: 0;
+        background: #000000;
+        border-top: solid #1a1a1a;
+        scrollbar-size-vertical: 1;
+    }
+
+    .lyric-line {
+        width: 100%;
+        height: auto;
+        padding: 0 1;
+        color: #5c5c5c;
+        text-align: center;
+    }
+
+    .lyric-line-active {
+        color: #ffffff;
+        text-style: bold;
     }
 
     .settings-card {
@@ -851,6 +915,11 @@ class OpenAudioApp(App):
         self.is_stream_loading = False
         self._stream_generation = 0
         self._stream_timer = None
+        self._stream_lyrics: List[Tuple[float, str]] = []
+        self._stream_lyric_times: List[float] = []
+        self._stream_lyric_index = -1
+        self._stream_lyric_widgets: List[Static] = []
+        self._stream_lyrics_expanded = False
         self.search_debounce_task: Optional[asyncio.Task] = None
         self.search_results_cache: List[dict] = []
         self._settings_status_timer = None
@@ -862,6 +931,7 @@ class OpenAudioApp(App):
         self.selected_bitrate = self.config.get("bitrate", "320k")
         self.embed_cover = self.config.get("embed_cover", True)
         self.fetch_lyrics = self.config.get("fetch_lyrics", True)
+        self.romanize_lyrics = self.config.get("romanize_lyrics", True)
         self.save_lrc = self.config.get("save_lrc", False)
         self.overwrite = self.config.get("overwrite", False)
         self.fill_missing_metadata = self.config.get("fill_missing_metadata", True)
@@ -944,30 +1014,43 @@ class OpenAudioApp(App):
                 yield Button("CLEAR", id="btn-clear-search", classes="btn-secondary")
 
         with Vertical(id="pane-stream", classes="tab-pane-view hidden"):
-            with Center():
-                with Vertical(classes="stream-card"):
-                    yield Label("STREAM A TRACK", classes="section-header")
-                    yield Input(
-                        placeholder="Enter a song query or single-track URL...",
-                        id="stream-track-input",
-                        classes="stream-input",
-                    )
-                    with Horizontal(classes="stream-row"):
-                        yield Button("PLAY", id="btn-stream-play", classes="stream-action btn-primary")
-                        yield Button("PAUSE", id="btn-stream-pause", classes="stream-action btn-secondary", disabled=True)
-                        yield Button("STOP", id="btn-stream-stop", classes="stream-action btn-secondary", disabled=True)
-                    yield Label("", id="stream-track-label", classes="monitor-track")
-                    yield SeekBar(
-                        id="stream-seek-bar",
-                        classes="stream-seek-bar",
-                        disabled=True,
-                    )
-                    yield Label("00:00 / 00:00", id="stream-time-label", classes="stream-time")
-                    yield Label(
-                        "Click the timeline or focus it and use ← / → to seek",
-                        id="stream-status",
-                        classes="stream-status stream-status-idle",
-                    )
+            with VerticalScroll(classes="stream-card"):
+                yield Label("STREAM A TRACK", classes="section-header")
+                yield Input(
+                    placeholder="Enter a song query or single-track URL...",
+                    id="stream-track-input",
+                    classes="stream-input",
+                )
+                with Horizontal(classes="stream-row"):
+                    yield Button("PLAY", id="btn-stream-play", classes="stream-action btn-primary")
+                    yield Button("PAUSE", id="btn-stream-pause", classes="stream-action btn-secondary", disabled=True)
+                    yield Button("STOP", id="btn-stream-stop", classes="stream-action btn-secondary", disabled=True)
+                yield Label("", id="stream-track-label", classes="monitor-track")
+                yield SeekBar(
+                    id="stream-seek-bar",
+                    classes="stream-seek-bar",
+                    disabled=True,
+                )
+                yield Label("00:00 / 00:00", id="stream-time-label", classes="stream-time")
+                yield Label(
+                    "",
+                    id="stream-lyrics-preview",
+                    classes="stream-lyrics-preview hidden",
+                )
+                yield Button(
+                    "SHOW FULL LYRICS",
+                    id="btn-stream-lyrics-toggle",
+                    classes="stream-lyrics-toggle hidden",
+                )
+                yield VerticalScroll(
+                    id="stream-lyrics-full",
+                    classes="stream-lyrics-full hidden",
+                )
+                yield Label(
+                    "Click the timeline or focus it and use ← / → to seek",
+                    id="stream-status",
+                    classes="stream-status stream-status-idle",
+                )
 
         with Vertical(id="pane-settings", classes="tab-pane-view hidden"):
             with Center():
@@ -1034,6 +1117,14 @@ class OpenAudioApp(App):
                         lyr_cls = "toggle-btn-active" if self.fetch_lyrics else "toggle-btn"
                         yield Button(f"LYRICS: {'ON' if self.fetch_lyrics else 'OFF'}", id="toggle-lyrics", classes=lyr_cls)
 
+                        rom_cls = "toggle-btn-active" if self.romanize_lyrics else "toggle-btn"
+                        yield Button(
+                            f"ROMANIZE: {'ON' if self.romanize_lyrics else 'OFF'}",
+                            id="toggle-romanize",
+                            classes=rom_cls,
+                            disabled=not self.fetch_lyrics,
+                        )
+
                     with Horizontal(classes="toggle-row"):
                         lrc_cls = "toggle-btn-active" if self.save_lrc else "toggle-btn"
                         yield Button(
@@ -1047,7 +1138,9 @@ class OpenAudioApp(App):
                         yield Button(f"OVERWRITE: {'ON' if self.overwrite else 'OFF'}", id="toggle-overwrite", classes=ovr_cls)
 
                     yield Label(
-                        "Synced LRC export requires lyrics to be enabled.",
+                        "Synced LRC export requires lyrics to be enabled. "
+                        "Romanize converts non-Latin lyrics (Indic, Arabic, "
+                        "Cyrillic, Korean, CJK, and more) to Latin letters.",
                         classes="settings-help",
                     )
 
@@ -1245,6 +1338,8 @@ class OpenAudioApp(App):
             self.toggle_stream_pause()
         elif btn_id == "btn-stream-stop":
             self.stop_stream()
+        elif btn_id == "btn-stream-lyrics-toggle":
+            self._toggle_stream_lyrics_expanded()
 
         elif btn_id.startswith("fmt-"):
             fmt = btn_id.replace("fmt-", "")
@@ -1323,6 +1418,16 @@ class OpenAudioApp(App):
             self.query_one("#toggle-save-lrc", Button).disabled = (
                 not self.fetch_lyrics
             )
+            self.query_one("#toggle-romanize", Button).disabled = (
+                not self.fetch_lyrics
+            )
+
+        elif btn_id == "toggle-romanize":
+            self.romanize_lyrics = not self.romanize_lyrics
+            btn = self.query_one("#toggle-romanize", Button)
+            btn.label = f"ROMANIZE: {'ON' if self.romanize_lyrics else 'OFF'}"
+            self._update_toggle_style(btn, self.romanize_lyrics)
+            self._refresh_stream_lyric_text()
 
         elif btn_id == "toggle-save-lrc":
             self.save_lrc = not self.save_lrc
@@ -1380,6 +1485,7 @@ class OpenAudioApp(App):
 
         if self.stream_session is not None:
             self.stop_stream(update_ui=False)
+        self._reset_stream_lyrics()
 
         self._stream_generation += 1
         generation = self._stream_generation
@@ -1452,6 +1558,221 @@ class OpenAudioApp(App):
         self._stream_timer = self.set_interval(
             0.5, self._refresh_stream_progress
         )
+        if self.fetch_lyrics:
+            self.load_stream_lyrics(track, generation)
+
+    @work(thread=True, group="stream-lyrics", exclusive=True)
+    def load_stream_lyrics(self, track: TrackMetadata, generation: int) -> None:
+        try:
+            plain_lyrics, synced_lyrics = LyricsFetcher.fetch_lyrics(track)
+            lines = LyricsFetcher.parse_lrc(synced_lyrics)
+        except Exception:
+            plain_lyrics, lines = None, []
+        self.app.call_from_thread(
+            self._on_stream_lyrics_ready, lines, plain_lyrics, generation
+        )
+
+    def _on_stream_lyrics_ready(
+        self,
+        lines: List[Tuple[float, str]],
+        plain_lyrics: Optional[str],
+        generation: int,
+    ) -> None:
+        if generation != self._stream_generation:
+            return
+
+        preview = self.query_one("#stream-lyrics-preview", Label)
+        toggle = self.query_one("#btn-stream-lyrics-toggle", Button)
+        full = self.query_one("#stream-lyrics-full", VerticalScroll)
+
+        if not lines:
+            preview.update(
+                Text(
+                    "NO SYNCED LYRICS AVAILABLE"
+                    if not plain_lyrics
+                    else "LYRICS AVAILABLE BUT NOT TIME-SYNCED",
+                    style="dim #666666",
+                    justify="center",
+                )
+            )
+            preview.remove_class("hidden")
+            toggle.add_class("hidden")
+            full.add_class("hidden")
+            self.call_after_refresh(self._reveal_lyrics_preview)
+            return
+
+        self._stream_lyrics = lines
+        self._stream_lyric_times = [timestamp for timestamp, _ in lines]
+        self._stream_lyric_index = -1
+        self._stream_lyric_widgets = []
+        self._stream_lyrics_expanded = False
+        preview.remove_class("hidden")
+        toggle.remove_class("hidden")
+        toggle.label = "SHOW FULL LYRICS"
+        full.add_class("hidden")
+        self.call_after_refresh(self._reveal_lyrics_preview)
+        self.run_worker(
+            self._apply_stream_lyrics(lines, generation),
+            group="stream-lyrics-view",
+            exclusive=True,
+        )
+        self._refresh_stream_lyrics(force=True)
+
+    async def _apply_stream_lyrics(
+        self, lines: List[Tuple[float, str]], generation: int
+    ) -> None:
+        full = self.query_one("#stream-lyrics-full", VerticalScroll)
+        await full.remove_children()
+        if generation != self._stream_generation or lines is not self._stream_lyrics:
+            return
+
+        widgets = [
+            Static(
+                self._display_lyric_text(text) or " ",
+                classes="lyric-line",
+                markup=False,
+            )
+            for _, text in lines
+        ]
+        await full.mount_all(widgets)
+        if generation != self._stream_generation or lines is not self._stream_lyrics:
+            return
+        self._stream_lyric_widgets = widgets
+        if 0 <= self._stream_lyric_index < len(widgets):
+            widgets[self._stream_lyric_index].add_class("lyric-line-active")
+        if self._stream_lyrics_expanded:
+            self._scroll_full_lyrics_to_current(force=True)
+
+    def _display_lyric_text(self, text: str) -> str:
+        if self.romanize_lyrics:
+            return romanize_text(text)
+        return text
+
+    def _refresh_stream_lyric_text(self) -> None:
+        widgets = self._stream_lyric_widgets
+        for widget, (_, text) in zip(widgets, self._stream_lyrics):
+            widget.update(self._display_lyric_text(text) or " ")
+        self._refresh_stream_lyrics(force=True)
+
+    def _refresh_stream_lyrics(
+        self, current_seconds: Optional[float] = None, force: bool = False
+    ) -> None:
+        lines = self._stream_lyrics
+        if not lines:
+            return
+
+        if current_seconds is None:
+            session = self.stream_session
+            current_seconds = (
+                session.current_time_ms / 1000 if session is not None else 0.0
+            )
+
+        index = bisect_right(self._stream_lyric_times, current_seconds) - 1
+        index = max(0, min(index, len(lines) - 1))
+        if index == self._stream_lyric_index and not force:
+            return
+
+        previous_index = self._stream_lyric_index
+        self._stream_lyric_index = index
+
+        previous_text = (
+            self._display_lyric_text(lines[index - 1][1]) if index > 0 else ""
+        )
+        current_text = self._display_lyric_text(lines[index][1])
+        next_text = (
+            self._display_lyric_text(lines[index + 1][1])
+            if index + 1 < len(lines)
+            else ""
+        )
+        preview = Text(justify="center")
+        preview.append(previous_text, style="dim #5c5c5c")
+        preview.append("\n")
+        preview.append(current_text, style="bold #ffffff")
+        preview.append("\n")
+        preview.append(next_text, style="dim #5c5c5c")
+        self.query_one("#stream-lyrics-preview", Label).update(preview)
+
+        widgets = self._stream_lyric_widgets
+        if widgets:
+            if 0 <= previous_index < len(widgets):
+                widgets[previous_index].remove_class("lyric-line-active")
+            if 0 <= index < len(widgets):
+                widgets[index].add_class("lyric-line-active")
+            self._scroll_full_lyrics_to_current()
+
+    def _scroll_full_lyrics_to_current(self, force: bool = False) -> None:
+        if not self._stream_lyrics_expanded and not force:
+            return
+        widgets = self._stream_lyric_widgets
+        index = self._stream_lyric_index
+        if not (0 <= index < len(widgets)):
+            return
+        widget = widgets[index]
+        if not widget.is_mounted:
+            return
+        full = self.query_one("#stream-lyrics-full", VerticalScroll)
+        scroll_to_widget = getattr(full, "scroll_to_widget", None)
+        if callable(scroll_to_widget):
+            scroll_to_widget(widget, center=True, animate=False)
+        else:
+            widget.scroll_visible(animate=False)
+
+    def _toggle_stream_lyrics_expanded(self) -> None:
+        if not self._stream_lyrics:
+            return
+        self._set_stream_lyrics_expanded(not self._stream_lyrics_expanded)
+
+    def _reveal_lyrics_preview(self) -> None:
+        toggle = self.query_one("#btn-stream-lyrics-toggle", Button)
+        if not toggle.has_class("hidden"):
+            toggle.scroll_visible(animate=False)
+            return
+        preview = self.query_one("#stream-lyrics-preview", Label)
+        if not preview.has_class("hidden"):
+            preview.scroll_visible(animate=False)
+
+    def _set_stream_lyrics_expanded(self, expanded: bool) -> None:
+        self._stream_lyrics_expanded = expanded
+        full = self.query_one("#stream-lyrics-full", VerticalScroll)
+        toggle = self.query_one("#btn-stream-lyrics-toggle", Button)
+        if expanded:
+            full.remove_class("hidden")
+            toggle.label = "HIDE FULL LYRICS"
+            self.call_after_refresh(self._reveal_full_lyrics)
+        else:
+            full.add_class("hidden")
+            toggle.label = "SHOW FULL LYRICS"
+            self.call_after_refresh(self._scroll_stream_card_to_top)
+
+    def _reveal_full_lyrics(self) -> None:
+        self._scroll_full_lyrics_to_current(force=True)
+        card = self.query_one(".stream-card")
+        toggle = self.query_one("#btn-stream-lyrics-toggle", Button)
+        # Anchor the sheet to the HIDE button so the toggle stays reachable and
+        # the sheet gets the rest of the card instead of being pushed off-screen.
+        card.scroll_to_widget(toggle, top=True, animate=False)
+
+    def _scroll_stream_card_to_top(self) -> None:
+        card = self.query_one(".stream-card")
+        card.scroll_to(y=0, animate=False)
+
+    def _reset_stream_lyrics(self) -> None:
+        self._stream_lyrics = []
+        self._stream_lyric_times = []
+        self._stream_lyric_index = -1
+        self._stream_lyric_widgets = []
+        self._stream_lyrics_expanded = False
+
+        preview = self.query_one("#stream-lyrics-preview", Label)
+        preview.update("")
+        preview.add_class("hidden")
+        toggle = self.query_one("#btn-stream-lyrics-toggle", Button)
+        toggle.label = "SHOW FULL LYRICS"
+        toggle.add_class("hidden")
+        full = self.query_one("#stream-lyrics-full", VerticalScroll)
+        full.add_class("hidden")
+        full.remove_children()
+        self.call_after_refresh(self._scroll_stream_card_to_top)
 
     def _on_stream_error(self, message: str, generation: int) -> None:
         if generation != self._stream_generation:
@@ -1519,6 +1840,7 @@ class OpenAudioApp(App):
             self.query_one("#btn-stream-pause", Button).disabled = True
             self.query_one("#btn-stream-stop", Button).disabled = True
             self.query_one("#stream-seek-bar", SeekBar).disabled = True
+            self._reset_stream_lyrics()
             if close_error:
                 self._set_stream_status(f"STOP ERROR: {close_error}", "error")
             else:
@@ -1559,10 +1881,12 @@ class OpenAudioApp(App):
             self.query_one("#stream-seek-bar", SeekBar).update_playback(
                 current_ms, 0
             )
+        self._refresh_stream_lyrics(current_ms / 1000)
 
     def _finish_stream(self, message: str, tone: str) -> None:
         session = self.stream_session
         self.stream_session = None
+        self._stream_generation += 1
         if self._stream_timer is not None:
             self._stream_timer.stop()
             self._stream_timer = None
@@ -1576,6 +1900,7 @@ class OpenAudioApp(App):
         self.query_one("#btn-stream-pause", Button).disabled = True
         self.query_one("#btn-stream-stop", Button).disabled = True
         self.query_one("#stream-seek-bar", SeekBar).disabled = True
+        self._reset_stream_lyrics()
         self._set_stream_status(message, tone)
 
     def on_unmount(self) -> None:
@@ -1747,6 +2072,7 @@ class OpenAudioApp(App):
         config_to_save["output_dir"] = out_val or str(get_default_music_dir())
         config_to_save["embed_cover"] = self.embed_cover
         config_to_save["fetch_lyrics"] = self.fetch_lyrics
+        config_to_save["romanize_lyrics"] = self.romanize_lyrics
         config_to_save["save_lrc"] = self.save_lrc
         config_to_save["overwrite"] = self.overwrite
         config_to_save["concurrent_downloads"] = self.concurrent_downloads

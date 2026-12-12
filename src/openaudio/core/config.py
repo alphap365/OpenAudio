@@ -20,6 +20,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "sequential_naming": True,
     "naming_template": "{title}",
     "fetch_lyrics": True,
+    "romanize_lyrics": True,
     "save_lrc": False,
     "embed_cover": True,
     "overwrite": False,

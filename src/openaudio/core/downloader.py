@@ -12,8 +12,14 @@ class AudioDownloader:
     CLIENT_PROFILES = [
         ["android_music", "android", "mweb"],
         ["android"],
-        # yt-dlp tries clients from right to left; keep web as fallback.
-        ["web", "android"],
+        # Current yt-dlp processes player_client entries left to right. Never
+        # put a webpage client ("web"/"web_safari") first: yt-dlp 2026.12.x
+        # raises UnboundLocalError for `new_player_ytcfg` when it is first.
+        ["android", "web"],
+        # Newer clients needed for some recent uploads; yt-dlp skips clients it
+        # does not know in older releases, so these remain safe fallbacks.
+        ["visionos"],
+        ["android_vr"],
     ]
 
     MIN_VALID_FILE_SIZE = 100_000

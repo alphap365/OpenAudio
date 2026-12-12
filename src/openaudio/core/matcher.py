@@ -18,8 +18,9 @@ class AudioMatcher:
 
     YDL_EXTRACTOR_ARGS = {
         "youtube": {
-            # yt-dlp tries clients from right to left; keep web as fallback.
-            "player_client": ["web", "android_music", "android", "mweb"],
+            # Current yt-dlp processes clients left to right; keep web last so
+            # it is never the first player response requested.
+            "player_client": ["android_music", "android", "mweb", "web"],
         }
     }
 
