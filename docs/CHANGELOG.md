@@ -7,6 +7,28 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- pipx support for the npm launcher setup process, used after uv and before
+  pip so OpenAudio can be installed across a wider range of environments.
+
+### Changed
+
+- The npm launcher setup now allows uv to fetch a managed Python interpreter
+  instead of requiring Python to already be available on `PATH`. Explicit
+  `--python` selections remain supported.
+- Setup now detects outdated or broken existing OpenAudio installations and
+  reinstalls them automatically; `--force` continues to reinstall regardless
+  of the detected version.
+
+### Fixed
+
+- uv tool installation now retries once after removing a broken partial
+  install, and setup falls back to pipx or pip if uv cannot complete the
+  installation.
+- Console-script installations are now checked with `--version`, preventing
+  broken or stale launcher targets from being reported as usable.
+
 ## [1.1.4] - 2026-12-12
 
 ### Added
