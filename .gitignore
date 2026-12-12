@@ -27,3 +27,7 @@ graphify/
 .vscode/
 
 *.zip
+*.tgz
+
+# Local npm dependencies
+npm/node_modules/
