@@ -101,12 +101,11 @@ def test_web_client_is_not_first_in_fallback_profile(
     )
 
     assert result.exists()
-    assert profiles == [
-        ["android_music", "android", "mweb"],
-        ["android"],
-        ["web", "android"],
-    ]
-    assert profiles[-1][-1] != "web"
+    assert profiles == downloader.AudioDownloader.CLIENT_PROFILES[:3]
+    assert all(
+        profile[0] not in ("web", "web_safari")
+        for profile in downloader.AudioDownloader.CLIENT_PROFILES
+    )
 
 
 @pytest.mark.parametrize("audio_format", ("mp3", "flac", "wav", "opus", "m4a"))

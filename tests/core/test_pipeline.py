@@ -101,7 +101,9 @@ def test_resolve_search_query_falls_back_to_yt_dlp(monkeypatch):
     assert result.tracks[0].title == "Track"
     assert result.tracks[0].artists == ["Artist"]
     assert result.tracks[0].youtube_id == "fallback-id"
-    assert extractor_options[0]["extractor_args"]["youtube"]["player_client"][-1] != "web"
+    player_profile = extractor_options[0]["extractor_args"]["youtube"]["player_client"]
+    assert player_profile[0] != "web"
+    assert player_profile[-1] == "web"
 
 
 def test_resolve_input_keeps_explicit_youtube_path(monkeypatch):

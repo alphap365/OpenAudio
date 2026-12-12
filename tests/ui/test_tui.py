@@ -17,6 +17,7 @@ from openaudio.ui.tui import (
     SeekBar,
 )
 from textual.widgets import Button, DataTable, Input, Label, ProgressBar
+from textual.containers import VerticalScroll
 
 
 def test_download_status_is_shown_by_dynamic_activity_indicator(monkeypatch):
@@ -225,6 +226,147 @@ def test_stream_tab_has_single_track_controls_and_seeking(monkeypatch):
     asyncio.run(verify_stream_tab())
 
 
+def test_stream_lyrics_preview_and_full_view_follow_the_current_line(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    async def verify_lyrics():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 40)) as pilot:
+            app.action_switch_tab("stream")
+            lines = [
+                (0.0, "First line"),
+                (5.0, "Second line"),
+                (10.0, "Third line"),
+            ]
+            app._on_stream_lyrics_ready(lines, None, app._stream_generation)
+            await pilot.pause()
+            await pilot.pause()
+
+            preview = app.query_one("#stream-lyrics-preview", Label)
+            toggle = app.query_one("#btn-stream-lyrics-toggle", Button)
+            full = app.query_one("#stream-lyrics-full", VerticalScroll)
+
+            assert not preview.has_class("hidden")
+            assert not toggle.has_class("hidden")
+            assert full.has_class("hidden")
+
+            app._refresh_stream_lyrics(6.0)
+            rendered = preview.render()
+            assert rendered.plain == "First line\nSecond line\nThird line"
+            bold_text = "".join(
+                rendered.plain[span.start:span.end]
+                for span in rendered.spans
+                if "bold" in str(span.style)
+            )
+            assert "Second line" in bold_text
+            assert "First line" not in bold_text
+
+            assert app._stream_lyric_widgets[1].has_class("lyric-line-active")
+
+            await pilot.click(toggle)
+            await pilot.pause(0.2)
+            assert not full.has_class("hidden")
+            assert toggle.label.plain == "HIDE FULL LYRICS"
+
+            # Expanding scrolls the card, so let that layout settle before
+            # clicking the button again.
+            await pilot.click(toggle)
+            await pilot.pause(0.2)
+            assert full.has_class("hidden")
+            assert toggle.label.plain == "SHOW FULL LYRICS"
+
+    asyncio.run(verify_lyrics())
+
+
+def test_expanded_lyrics_keep_the_stream_card_frame_inside_the_pane(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    async def verify_frame():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.action_switch_tab("stream")
+            lines = [(index * 5.0, f"Lyric line {index}") for index in range(1, 30)]
+            app._on_stream_lyrics_ready(lines, None, app._stream_generation)
+            await pilot.pause()
+            await pilot.pause()
+
+            app._set_stream_lyrics_expanded(True)
+            await pilot.pause()
+            await pilot.pause()
+
+            pane = app.query_one("#pane-stream")
+            card = app.query_one(".stream-card")
+
+            # The bordered card scrolls its own content, so the frame must stay
+            # fully inside the pane instead of being cut off by pane scrolling.
+            assert card.region.y >= pane.region.y
+            assert card.region.bottom <= pane.region.bottom
+            assert card.region.x >= pane.region.x
+            assert card.region.right <= pane.region.right
+            assert card.max_scroll_y > 0
+
+    asyncio.run(verify_frame())
+
+
+def test_romanize_setting_transliterates_stream_lyrics(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    async def verify_romanize():
+        app = OpenAudioApp()
+        async with app.run_test(size=(100, 60)) as pilot:
+            assert app.romanize_lyrics is True
+
+            app.action_switch_tab("stream")
+            lines = [
+                (0.0, "ਜਿੱਤਾਂ ਦੇ ਸ਼ੌਂਕੀ"),
+                (5.0, "ਮੈਂ ਕਿਹਾ ਦੱਸ ਕੇ"),
+            ]
+            app._on_stream_lyrics_ready(lines, None, app._stream_generation)
+            await pilot.pause()
+            await pilot.pause()
+
+            widgets = app._stream_lyric_widgets
+            assert widgets[0].render().plain == "jittan de shaunki"
+
+            app.action_switch_tab("settings")
+            await pilot.pause()
+            await pilot.click("#toggle-romanize")
+            await pilot.pause(0.6)
+
+            assert app.romanize_lyrics is False
+            assert widgets[0].render().plain == "ਜਿੱਤਾਂ ਦੇ ਸ਼ੌਂਕੀ"
+
+            await pilot.click("#toggle-romanize")
+            await pilot.pause(0.6)
+            assert widgets[0].render().plain == "jittan de shaunki"
+
+    asyncio.run(verify_romanize())
+
+
+def test_stream_lyrics_without_synced_content_shows_message(monkeypatch):
+    monkeypatch.setattr(tui, "load_config", lambda: {})
+    monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
+
+    async def verify_fallback():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 40)) as pilot:
+            app.action_switch_tab("stream")
+            app._on_stream_lyrics_ready([], "plain text only", app._stream_generation)
+            await pilot.pause()
+
+            preview = app.query_one("#stream-lyrics-preview", Label)
+            toggle = app.query_one("#btn-stream-lyrics-toggle", Button)
+
+            assert not preview.has_class("hidden")
+            assert preview.render().plain == "LYRICS AVAILABLE BUT NOT TIME-SYNCED"
+            assert toggle.has_class("hidden")
+
+    asyncio.run(verify_fallback())
+
+
 def test_stream_seek_bar_supports_mouse_and_arrow_keys(monkeypatch):
     monkeypatch.setattr(tui, "load_config", lambda: {})
     monkeypatch.setattr(tui, "get_download_options", DownloadOptions)
@@ -356,6 +498,7 @@ def test_settings_option_rows_fit_inside_card_at_narrow_widths(monkeypatch):
                         "toggle-fill-tags",
                         "toggle-artwork",
                         "toggle-lyrics",
+                        "toggle-romanize",
                         "toggle-save-lrc",
                         "toggle-overwrite",
                     )

@@ -160,9 +160,9 @@ def test_resolve_stream_tries_next_candidate_after_extraction_error(monkeypatch)
         {},
     )
     assert visited == [
-        "https://youtube.com/watch?v=bad",
-        "https://youtube.com/watch?v=bad",
-        "https://youtube.com/watch?v=bad",
+        *["https://youtube.com/watch?v=bad"] * len(
+            streaming.AudioDownloader.CLIENT_PROFILES
+        ),
         "https://youtube.com/watch?v=good",
     ]
 
