@@ -5,6 +5,39 @@ All notable changes to OpenAudio are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Synced lyrics in the Stream tab when lyrics are enabled: a three-line
+  previous/current/next preview under the timeline and an expandable full lyric
+  sheet that highlights and follows the current line. Plain but unsynchronized
+  lyrics show a notice instead of an empty sheet.
+- A **ROMANIZE** setting in **Settings → OPTIONS** that transliterates non-Latin
+  lyrics into readable Latin letters, so songs such as "Ashke" stay legible in
+  terminals without the matching fonts. It covers the scripts behind the most
+  streamed music — Gurmukhi, Devanagari, Arabic/Persian/Urdu, Hebrew, Cyrillic,
+  Greek, Korean, Japanese, Chinese, Thai, Tamil, Bengali, Telugu, Kannada,
+  Malayalam, Gujarati, Sinhala, and more — while Latin text passes through
+  unchanged. It is on by default and saves with the rest of the settings.
+  Hand-written converters give cleaner Punjabi, Hindi, Korean, Arabic, and
+  Hebrew output; `anyascii` fills in the long tail of scripts.
+
+### Fixed
+
+- The Stream tab keeps its bordered card intact on short terminals: the card now
+  scrolls its own content instead of letting the pane cut the frame open when
+  lyrics are shown or expanded. The expanded sheet is anchored to the
+  "HIDE FULL LYRICS" toggle so long lyrics remain usable.
+- Lyrics lookup now falls back to the lrclib search endpoint when the exact
+  match endpoint rejects a track because of artist, album, or duration spelling
+  differences. Results are scored by title/artist similarity and duration, and
+  YouTube-style video titles are cleaned before searching.
+- Stream and download resolution no longer crashes with yt-dlp's
+  `new_player_ytcfg` error. The `web` client is no longer requested first, and
+  `visionos`/`android_vr` clients are used as fallbacks for newer uploads where
+  the older Android/web clients return no audio formats.
+
 ## [1.1.2] - 2026-12-07
 
 ### Added
