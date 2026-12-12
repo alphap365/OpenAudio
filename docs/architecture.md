@@ -35,3 +35,13 @@ Explicit Spotify and YouTube URLs are never rerouted. `DownloadPipeline.search_t
 - `utils/system.py` provides platform, storage, network, terminal-size, and FFmpeg helpers.
 
 The UI consumes the same pipeline and models as the CLI; source resolution and track processing remain in the core modules.
+
+## Packaging and launchers
+
+The Python CLI is exposed as the `openaudio` console script declared in
+`pyproject.toml`, and as `python -m openaudio` through
+`src/openaudio/__main__.py`. The npm package in `npm/` is a launcher, not a
+second implementation: it resolves an installed Python app, can install it with
+`openaudio setup`, and forwards arguments to `python -m openaudio` or the
+console script. The
+[npm launcher guide](npm.md) documents resolution order and publishing.

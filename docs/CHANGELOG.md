@@ -5,10 +5,20 @@ All notable changes to OpenAudio are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.3] - 2026-12-12
 
 ### Added
 
+- An npm launcher, `@alphap365/openaudio`, with `openaudio setup` and
+  `openaudio doctor` commands. Setup verifies Python 3.10+, installs
+  `pyopenaudio` with `uv tool install` (pip fallback), and reports missing
+  FFmpeg/VLC with platform-specific instructions. The launcher then finds the
+  app through an activated environment, `uv tool`/pipx and pip user script
+  directories, or `OPEN_AUDIO_PYTHON`, and refuses to invoke its own npm shim.
+- A `python -m openaudio` entry point alongside the `openaudio` console script.
+- An npm publishing workflow using OIDC trusted publishing and npm provenance,
+  with tag/version validation across `pyproject.toml`, `__init__.py`, and
+  `npm/package.json`, plus automatic `latest`/`next` dist-tags.
 - Synced lyrics in the Stream tab when lyrics are enabled: a three-line
   previous/current/next preview under the timeline and an expandable full lyric
   sheet that highlights and follows the current line. Plain but unsynchronized
@@ -182,6 +192,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Resolved Ruff lint failures and renamed an ambiguous local variable.
 
+[1.1.3]: https://github.com/alphap365/OpenAudio/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/alphap365/OpenAudio/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/alphap365/OpenAudio/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/alphap365/OpenAudio/compare/v1.0.0...v1.1.0
