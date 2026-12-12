@@ -21,6 +21,8 @@ uv run ruff check src tests
 
 Tests are organized by component under `tests/core`, `tests/ui`, and `tests/utils`; shared fixtures live in `tests/conftest.py`. Add focused tests for behavior changed by a contribution. Keep network-dependent tests out of the default suite; mock external services where practical.
 
+For npm launcher changes, also run `npm test` from `npm/`. Its version test requires `pyproject.toml`, `src/openaudio/__init__.py`, and `npm/package.json` to agree.
+
 ## Pull requests
 
 - Keep changes focused and explain the user-visible behavior.

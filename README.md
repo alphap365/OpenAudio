@@ -9,6 +9,7 @@ Open-source music aggregator for Spotify, YouTube, and YouTube Music. Search, do
 [![GitHub stars](https://img.shields.io/github/stars/alphap365/openaudio?style=social)](https://github.com/alphap365/openaudio/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/alphap365/openaudio)](https://github.com/alphap365/openaudio/commits/main)
 [![PyPI](https://img.shields.io/pypi/v/pyopenaudio.svg?label=PyPI)](https://pypi.org/project/pyopenaudio/)
+[![npm](https://img.shields.io/npm/v/@alphap365/openaudio.svg?label=npm)](https://www.npmjs.com/package/@alphap365/openaudio)
 [![CI](https://github.com/alphap365/OpenAudio/actions/workflows/ci.yml/badge.svg)](https://github.com/alphap365/OpenAudio/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/Docs-Reference-8A63D2)](docs/README.md)
 ---
@@ -16,6 +17,7 @@ Open-source music aggregator for Spotify, YouTube, and YouTube Music. Search, do
 ### Documentation
 
 - [Python API](docs/python-api.md)
+- [npm launcher](docs/npm.md)
 - [Termux guide](docs/termux.md)
 - [Architecture](docs/architecture.md)
 - [Components](docs/components.md)
@@ -83,6 +85,22 @@ uv run openaudio
 ```
 `uv sync` creates and manages the project environment. Prefix project commands
 with `uv run`; this works on Linux, macOS, and PowerShell.
+
+#### npm launcher
+
+With Node.js 18 or newer, the npm launcher can install and run the Python app
+for you. It checks for Python 3.10+ and FFmpeg, installs `pyopenaudio` on
+request, and forwards every command to the CLI:
+
+```bash
+npm install --global @alphap365/openaudio
+openaudio setup
+openaudio
+```
+
+Run `openaudio doctor` to inspect the detected environment. See the
+[npm launcher guide](docs/npm.md) for prerequisites, launcher commands, and
+publishing details.
 
 #### Android (Termux)
 See the [Termux guide](docs/termux.md) for installation, storage permissions, and mobile mode.
