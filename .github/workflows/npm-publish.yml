@@ -188,4 +188,7 @@ jobs:
             exit 1
           fi
           echo "Publishing ${VERSION} from ${tarball} with dist-tag ${DIST_TAG}"
-          npm publish "$tarball" --access public --tag "$DIST_TAG" --provenance
+          # The ./ prefix is required: without it npm parses "dist-npm/x.tgz"
+          # as the GitHub shorthand "github:dist-npm/x.tgz" and refuses to
+          # fetch it (EALLOWGIT).
+          npm publish "./${tarball}" --access public --tag "$DIST_TAG" --provenance
