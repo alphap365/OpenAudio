@@ -36,7 +36,7 @@ function pythonHandler(command, version, pythonPath = FAKE_PYTHON, installed = t
     };
 }
 
-function moduleHandler(command, version = "1.1.2") {
+function moduleHandler(command, version = "1.1.3") {
     return {
         match: (cmd, args) => cmd === command && args.some((arg) => arg.includes("find_spec")),
         result: { stdout: `${version}\n` },
@@ -62,7 +62,7 @@ test("uses OPEN_AUDIO_PYTHON when the interpreter has pyopenaudio", () => {
 
     assert.equal(target?.command, FAKE_PYTHON);
     assert.deepEqual(target?.args, ["-m", "openaudio"]);
-    assert.equal(target?.versionText, "1.1.2");
+    assert.equal(target?.versionText, "1.1.3");
     assert.equal(target?.explicit, true);
 });
 
