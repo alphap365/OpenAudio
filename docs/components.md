@@ -21,7 +21,7 @@ This page maps the source package to its primary responsibilities. Paths are rel
 | `ui/cli.py` | Terminal diagnostics, download orchestration, and single-track CLI streaming |
 | `ui/mobile.py` | Compact prompt-based interface for narrow terminals and Termux |
 | `ui/progress.py` | Shared download status and progress presentation |
-| `ui/tui.py` | Full-screen Textual application with Download, Search, Stream, and Settings tabs |
+| `ui/tui/` | Full-screen Textual application package: `app.py` shell and tab dispatch, one mixin module per tab (`download.py`, `search.py`, `stream.py`, `settings.py`), plus shared `widgets.py`, `styles.py`, and `artwork.py` (cover fetching/decoding; rendered via textual-image) |
 | `utils/formatting.py` | Filename sanitization and display formatting |
 | `utils/system.py` | Platform detection, FFmpeg checks, network checks, and default music-directory selection |
 

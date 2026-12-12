@@ -5,6 +5,29 @@ All notable changes to OpenAudio are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Centered album artwork in the Stream tab: the cover is fetched in a worker
+  thread and rendered at full resolution via `textual-image` (Sixel or
+  Kitty/iTerm graphics protocols where the terminal supports them, half-cell
+  fallback otherwise), with a gradient placeholder while loading or when no
+  cover is available. Title, artist, and album/year/source metadata now show
+  as a stacked header under the artwork.
+- Clicking a line in the expanded synced-lyrics sheet now seeks playback to
+  that line's timestamp.
+- An About section at the bottom of the Settings tab showing the version and
+  the `© 2026 OpenAudio · MIT License` line, with GitHub, Report Issue, and
+  Releases buttons that open in the browser.
+
+### Changed
+
+- Split the monolithic `ui/tui.py` module into a `ui/tui/` package
+  (`app`, `download`, `search`, `stream`, `settings`, `widgets`, `styles`,
+  `artwork`). Public names previously imported from `openaudio.ui.tui` are
+  re-exported by the package for compatibility.
+
 ## [1.1.3] - 2026-12-12
 
 ### Added
