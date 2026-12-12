@@ -68,7 +68,7 @@ Stable releases are published to npm by
 [`.github/workflows/npm-publish.yml`](../.github/workflows/npm-publish.yml),
 which mirrors the PyPI publishing workflow: manual dispatch with a tag, tag and
 version validation, launcher tests, tarball packing, then publishing that exact
-tarball with npm provenance.
+tarball to npmjs.com with provenance and to GitHub Packages.
 
 Before the first workflow run:
 
@@ -83,16 +83,24 @@ Before the first workflow run:
    match.
 
 Then create the release tag with the standard release workflow and run
-**Publish npm** with that tag, or:
+**Publish npm** with that tag. By default, the workflow publishes to both
+registries. To publish only to GitHub Packages for a version already published
+on npmjs.com, disable `publish_npm`:
 
 ```bash
-gh workflow run npm-publish.yml -f tag=v1.1.3
+gh workflow run npm-publish.yml -f tag=v1.1.3 -f publish_npm=false
 ```
 
 Notes:
 
-- No `NPM_TOKEN` secret is used. The publish job requests an OIDC token and lets
-  npm mint a short-lived credential; provenance requires the public repository.
+- The npmjs.com job requests an OIDC token and lets npm mint a short-lived
+  credential; no `NPM_TOKEN` secret is used. Provenance requires the public
+  repository.
+- The GitHub Packages job uses the workflow's `GITHUB_TOKEN` with
+  `packages: write`. The package links to this repository through its
+  `repository` metadata. New packages default to private, but linked packages
+  can inherit repository access. Check visibility in the package settings and
+  make it public if you want public installs.
 - Only stable semver versions can be published. PEP 440 pre-releases such as
   `1.1.0a1` do not have an identical npm semver version, so they are rejected by
   the version check.

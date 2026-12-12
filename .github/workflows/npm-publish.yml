@@ -1,6 +1,6 @@
-# Manual publishing to npm using OIDC trusted publishing. Mirrors publish.yml:
-# validates the tag against every version location, packs from that tag, then
-# publishes exactly the tarball built by this workflow.
+# Manual publishing to npmjs.com and GitHub Packages. Validates the tag against
+# every version location, packs from that tag, then publishes that exact tarball
+# to both registries.
 #
 # One-time setup on npmjs.com: package Settings -> Trusted Publisher -> GitHub
 # Actions with organization "alphap365", repository "OpenAudio", and workflow
@@ -16,6 +16,11 @@ on:
         description: 'Git tag to publish (e.g. v1.1.3)'
         required: true
         type: string
+      publish_npm:
+        description: 'Also publish to npmjs.com (disable when recovering a tag already published there)'
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -144,7 +149,8 @@ jobs:
 
 
   publish:
-    name: Publish to npm
+    name: Publish to npmjs.com
+    if: ${{ inputs.publish_npm }}
     needs: [validate, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -192,3 +198,42 @@ jobs:
           # as the GitHub shorthand "github:dist-npm/x.tgz" and refuses to
           # fetch it (EALLOWGIT).
           npm publish "./${tarball}" --access public --tag "$DIST_TAG" --provenance
+
+
+  publish-github:
+    name: Publish to GitHub Packages
+    needs: [validate, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+          path: dist-npm
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://npm.pkg.github.com'
+          package-manager-cache: false
+
+      - name: Publish to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIST_TAG: ${{ needs.validate.outputs.dist_tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          tarball=$(find dist-npm -maxdepth 1 -name '*.tgz' | head -n 1)
+          if [ -z "$tarball" ]; then
+            echo "npm tarball not found" >&2
+            exit 1
+          fi
+          echo "Publishing ${VERSION} from ${tarball} to GitHub Packages"
+          npm publish "./${tarball}" \
+            --registry=https://npm.pkg.github.com \
+            --tag "$DIST_TAG"
