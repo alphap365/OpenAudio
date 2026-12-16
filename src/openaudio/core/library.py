@@ -9,7 +9,7 @@ import logging
 import os
 from pathlib import Path
 import sqlite3
-from typing import Iterator, Optional
+from typing import Generator, Optional
 
 from mutagen import File as MutagenFile
 
@@ -66,10 +66,11 @@ class MetadataRepairResult:
 
 
 def _tag_text(tags: object, *keys: str) -> str:
-    if not hasattr(tags, "get"):
+    get = getattr(tags, "get", None)
+    if not callable(get):
         return ""
     for key in keys:
-        value = tags.get(key)  # type: ignore[union-attr]
+        value = get(key)
         if isinstance(value, (list, tuple)):
             value = value[0] if value else ""
         if value is not None and str(value).strip():
@@ -136,7 +137,7 @@ class MusicLibrary:
         self._initialize()
 
     @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
+    def _connection(self) -> Generator[sqlite3.Connection, None, None]:
         connection = sqlite3.connect(self.database_path, timeout=30)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
@@ -299,7 +300,9 @@ class MusicLibrary:
             """,
             (source_key, stored_path, *values, file_size, modified_ns),
         )
-        return int(cursor.lastrowid)
+        if cursor.lastrowid is None:
+            raise LibraryError("Could not retrieve the saved track ID")
+        return cursor.lastrowid
 
     def add_track(self, metadata: TrackMetadata, path: Path | str | None = None) -> int:
         file_size = modified_ns = None
