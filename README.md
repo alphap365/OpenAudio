@@ -67,6 +67,7 @@ Open-source music aggregator for Spotify, YouTube, YouTube Music, SoundCloud, an
 - ⏯️ **Download controls** — run concurrent downloads, follow active/queued counts, pause/resume the queue, or cancel queued and active downloads.
 - 🎤 **Synced lyrics** — a previous/current/next preview plus an expandable full sheet that follows playback; export `.lrc` files, and transliterate non-Latin lyrics to Latin letters with **ROMANIZE**.
 - 🏷️ **Metadata enrichment** — Spotify fills blank album, year, cover art, artist, duration, and ISRC — never overwriting what your source provided (toggleable).
+- 🗂️ **Download workflow extras** — pass a yt-dlp cookie file, keep a persistent archive to skip already-downloaded tracks, and export multi-track downloads as `.m3u8` playlists.
 - 📦 **Batch downloads** — feed a UTF-8 text file of links/queries, pick an output folder, control overwrites and concurrency.
 - 📱 **Mobile mode** — a compact prompt-based interface for narrow terminals and Termux.
 - 🧭 **npm launcher** — `openaudio setup` verifies Python/FFmpeg and installs the app for you; `openaudio doctor` reports what's missing, with platform-specific fixes.
@@ -313,6 +314,9 @@ features remain available.
 | `--stream` | | Play one track directly without downloading it (requires VLC/LibVLC) | `false` |
 | `--search-source` | | Search catalog for typed queries: `auto`, `spotify`, `ytmusic` | `auto` |
 | `--no-fill-metadata` | | Do not fill missing album/year/cover from Spotify | `false` |
+| `--cookie-file` | | Netscape-format `cookies.txt` for yt-dlp authentication/age checks | `none` |
+| `--archive` | | Text archive of downloaded tracks to skip on future runs | `none` |
+| `--m3u` | | Write an `.m3u8` playlist beside multi-track downloads | `false` |
 | `--mobile` | | Simple prompt menu for mobile Termux | Auto-detected |
 | `--overwrite` | | Force overwrite existing files | `false` |
 | `--interactive`| `-i` | Force full-screen TUI | `false` |
@@ -352,11 +356,18 @@ Example `config.json`:
   "max_retries": 3,
   "rate_limit_delay": 1.2,
   "fill_missing_metadata": true,
-  "search_source": "auto"
+  "search_source": "auto",
+  "cookie_file": "",
+  "archive_file": "",
+  "save_m3u": false
 }
 ```
 
 `search_source` controls where typed searches look for songs: `auto`, `spotify`, or `ytmusic`. Pasted links always use their own service, and audio always comes from YouTube. With `fill_missing_metadata` enabled, Spotify fills blank album, release year, cover art and, when available, ISRC.
+
+`cookie_file` points to a Netscape-format `cookies.txt` file used by yt-dlp for YouTube and YT Music metadata, downloads, search fallback, and streaming. `archive_file` points to a UTF-8 text file that records downloaded tracks, so later runs skip entries already in the archive even if filenames or templates change. `save_m3u` writes an `.m3u8` playlist next to multi-track downloads (also exposed as **SAVE M3U** in the Settings tab and `--m3u` on the CLI).
+
+Custom `naming_template` values support `{title}`, `{artist}`, `{album_artist}`, `{album}`, `{year}`, `{index}`, `{index_padded}`, `{track_number}`, `{track_number_padded}`, `{total_tracks}`, `{disc_number}`, `{genre}`, `{isrc}`, and `{duration}` in seconds, with optional format specs such as `{track_number:02d}`.
 
 You can also change these settings interactively through the Settings tab (`[5]`)
 in the desktop app. The mobile Settings menu covers the basic format, output,
