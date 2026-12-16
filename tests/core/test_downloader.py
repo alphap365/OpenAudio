@@ -138,6 +138,22 @@ def test_download_uses_maximum_bitrate_for_best_alias(tmp_path, fake_youtube, tr
     )
 
 
+def test_download_forwards_cookie_file_to_ytdlp(tmp_path, fake_youtube, track):
+    cookie_file = tmp_path / "cookies.txt"
+    destination = tmp_path / "Song.mp3"
+
+    result = downloader.AudioDownloader.download_audio(
+        track,
+        destination,
+        DownloadOptions(cookie_file=cookie_file),
+    )
+
+    assert result == destination
+    assert fake_youtube.captured_opts["cookiefile"] == str(
+        cookie_file.expanduser()
+    )
+
+
 def test_cancelled_download_stops_before_starting_ytdlp(tmp_path, fake_youtube, track):
     cancel_event = Event()
     cancel_event.set()

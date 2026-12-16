@@ -52,6 +52,75 @@ def test_prepare_windows_vlc_reports_missing_dll_directory_api(monkeypatch, tmp_
         streaming.AudioStreamer._prepare_windows_vlc()
 
 
+def test_resolve_stream_forwards_cookie_file(monkeypatch, tmp_path):
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    cookie_file = tmp_path / "cookies.txt"
+    matcher_calls = []
+    ydl_options = []
+
+    def fake_candidates(cls, target, cookie_file=None):
+        matcher_calls.append(cookie_file)
+        return [("https://youtube.com/watch?v=abc", 100.0)]
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            ydl_options.append(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, url, download):
+            return {"url": "https://audio.example/stream"}
+
+    monkeypatch.setattr(
+        streaming.AudioMatcher,
+        "get_ranked_candidates",
+        classmethod(fake_candidates),
+    )
+    monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+
+    assert streaming.AudioStreamer.resolve_stream(
+        track, cookie_file=cookie_file
+    ) == ("https://audio.example/stream", {})
+    assert matcher_calls == [cookie_file]
+    assert ydl_options[0]["cookiefile"] == str(cookie_file.expanduser())
+
+
+def test_resolve_stream_passes_cookie_file_without_mutating_token_profiles(
+    monkeypatch,
+):
+    track = TrackMetadata(title="Track")
+    monkeypatch.setattr(
+        streaming.AudioMatcher,
+        "get_ranked_candidates",
+        lambda _track: [("https://youtube.com/watch?v=abc", 100.0)],
+    )
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            assert options["format"] == "bestaudio/best"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, url, download):
+            return {"url": "https://audio.example/stream"}
+
+    monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+
+    # No cookie_file keeps the original one-argument matcher contract.
+    assert streaming.AudioStreamer.resolve_stream(track) == (
+        "https://audio.example/stream",
+        {},
+    )
+
+
 def test_resolve_stream_returns_direct_url_and_http_headers(monkeypatch):
     track = TrackMetadata(title="Track", artists=["Artist"])
     monkeypatch.setattr(

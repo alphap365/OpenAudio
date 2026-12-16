@@ -1419,6 +1419,96 @@ def test_download_worker_counts_skips_and_failures_separately(monkeypatch):
     asyncio.run(verify_worker_outcomes())
 
 
+def test_download_worker_writes_m3u_when_enabled(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(
+            output_dir=tmp_path,
+            save_m3u=True,
+            concurrent_downloads=1,
+        ),
+    )
+
+    def process_track(track, options, **kwargs):
+        folder = options.output_dir / kwargs["folder_name"]
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{track.title}.mp3"
+        path.write_bytes(b"audio")
+        kwargs["progress_callback"](
+            DownloadProgress(
+                current_track_idx=kwargs["index"],
+                total_tracks=kwargs["total_tracks"],
+                track_title=track.title,
+                status=TrackStatus.COMPLETED,
+                download_percent=100.0,
+            )
+        )
+        return path
+
+    monkeypatch.setattr(tui.DownloadPipeline, "process_track", process_track)
+
+    async def verify_m3u():
+        app = OpenAudioApp()
+        playlist = PlaylistInfo(
+            title="Test Playlist",
+            tracks=[
+                TrackMetadata(title="One", artists=["Artist A"]),
+                TrackMetadata(title="Two", artists=["Artist B"]),
+            ],
+        )
+        async with app.run_test(size=(80, 40)):
+            app.start_download_task("query", playlist)
+            await app.workers.wait_for_complete()
+
+            m3u_path = tmp_path / "Test Playlist" / "Test Playlist.m3u8"
+            assert m3u_path.exists()
+            assert m3u_path.read_text(encoding="utf-8").splitlines() == [
+                "#EXTM3U",
+                "#EXTINF:0,Artist A - One",
+                "One.mp3",
+                "#EXTINF:0,Artist B - Two",
+                "Two.mp3",
+            ]
+
+    asyncio.run(verify_m3u())
+
+
+def test_settings_save_m3u_toggle_persists(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+    monkeypatch.setattr(tui.settings, "get_download_options", DownloadOptions)
+    saved = []
+
+    def fake_save(config):
+        saved.append(config)
+        return tui.CONFIG_FILE
+
+    monkeypatch.setattr(tui.settings, "save_config", fake_save)
+
+    async def verify_toggle():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 100)) as pilot:
+            app.action_switch_tab("settings")
+            await pilot.pause()
+            await pilot.click("#toggle-save-m3u")
+            await pilot.pause()
+
+            assert app.save_m3u is True
+            assert app.query_one("#toggle-save-m3u", Button).label.plain == (
+                "SAVE M3U: ON"
+            )
+            assert app.query_one("#settings-status-label", Label).render().plain == (
+                "UNSAVED CHANGES"
+            )
+
+            await pilot.click("#btn-save-settings")
+            assert saved and saved[-1]["save_m3u"] is True
+
+    asyncio.run(verify_toggle())
+
+
 def test_filename_conflict_dialog_hides_replace_when_overwrite_is_off(monkeypatch):
     monkeypatch.setattr(tui.app, "load_config", lambda: {})
     monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)

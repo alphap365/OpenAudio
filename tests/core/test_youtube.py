@@ -1,4 +1,37 @@
+from openaudio.core import youtube
 from openaudio.core.youtube import YouTubeExtractor
+
+
+def test_youtube_metadata_forwards_cookie_file(monkeypatch, tmp_path):
+    captured = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            captured.append(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {
+                "title": "Artist - Track",
+                "uploader": "Artist",
+                "duration": 180,
+            }
+
+    cookie_file = tmp_path / "cookies.txt"
+    monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", FakeYDL)
+
+    playlist = YouTubeExtractor.get_metadata(
+        "https://www.youtube.com/watch?v=abcdefghijk",
+        cookie_file=cookie_file,
+    )
+
+    assert playlist.tracks[0].title == "Track"
+    assert captured[0]["cookiefile"] == str(cookie_file.expanduser())
 
 
 def test_is_youtube_url_checks_the_host():

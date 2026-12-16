@@ -1,5 +1,8 @@
+from pathlib import Path
+
 import pytest
 
+from openaudio.core.archive import DownloadArchive, clear_archive_cache
 from openaudio.core.models import (
     DownloadOptions,
     PlaylistInfo,
@@ -459,3 +462,210 @@ def test_process_track_skip_collision_does_not_download(monkeypatch, tmp_path):
 
     assert result == destination
     assert statuses == [TrackStatus.SKIPPED]
+
+
+def test_process_track_skips_archived_track_without_downloading(monkeypatch, tmp_path):
+    clear_archive_cache()
+    archive_path = tmp_path / "archive.txt"
+    track = TrackMetadata(
+        title="Track",
+        artists=["Artist"],
+        source_provider="spotify",
+        source_id="archived-id",
+    )
+    DownloadArchive(archive_path).add(track)
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        archive_file=archive_path,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    statuses = []
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+
+    def fail_download(*args, **kwargs):
+        raise AssertionError("archived track must not download")
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        fail_download,
+    )
+
+    result = DownloadPipeline.process_track(
+        track,
+        options,
+        progress_callback=lambda progress: statuses.append(progress.status),
+    )
+
+    assert result == tmp_path / "Track.mp3"
+    assert statuses == [TrackStatus.SKIPPED]
+
+
+def test_process_track_records_success_in_archive(monkeypatch, tmp_path):
+    clear_archive_cache()
+    archive_path = tmp_path / "nested" / "archive.txt"
+    track = TrackMetadata(
+        title="Track",
+        artists=["Artist"],
+        source_provider="spotify",
+        source_id="fresh-id",
+    )
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        archive_file=archive_path,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+
+    def fake_download(cls, track, dest_path, options, **kwargs):
+        dest_path.write_bytes(b"a" * 100_001)
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+
+    result = DownloadPipeline.process_track(track, options)
+
+    assert result.exists()
+    assert archive_path.read_text(encoding="utf-8").strip() == "spotify:fresh-id"
+
+
+def test_process_track_forwards_cookie_file_to_matcher(monkeypatch, tmp_path):
+    clear_archive_cache()
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        cookie_file=tmp_path / "cookies.txt",
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    calls = []
+
+    def fake_candidates(cls, target, cookie_file=None):
+        calls.append(cookie_file)
+        return [("https://www.youtube.com/watch?v=abc12345678", 100.0)]
+
+    def fake_download(cls, track, dest_path, options, **kwargs):
+        dest_path.write_bytes(b"a" * 100_001)
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioMatcher.get_ranked_candidates",
+        classmethod(fake_candidates),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+
+    DownloadPipeline.process_track(track, options)
+
+    assert calls == [options.cookie_file]
+
+
+def test_resolve_input_forwards_cookie_to_youtube_and_search(monkeypatch):
+    expected = PlaylistInfo(title="Track")
+    calls = []
+
+    def fake_get_metadata(url, cookie_file=None):
+        calls.append(("youtube", url, cookie_file))
+        return expected
+
+    def fake_resolve(cls, query, search_source="auto", cookie_file=None):
+        calls.append(("search", query, cookie_file))
+        return expected
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.YouTubeExtractor.get_metadata",
+        fake_get_metadata,
+    )
+    monkeypatch.setattr(
+        DownloadPipeline, "_resolve_search_query", classmethod(fake_resolve)
+    )
+
+    cookies = Path("cookies.txt")
+    assert DownloadPipeline.resolve_input(
+        "https://www.youtube.com/watch?v=abcdefghijk", cookie_file=cookies
+    ) is expected
+    assert DownloadPipeline.resolve_input("Artist Track", cookie_file=cookies) is expected
+    assert calls == [
+        ("youtube", "https://www.youtube.com/watch?v=abcdefghijk", cookies),
+        ("search", "Artist Track", cookies),
+    ]
+
+
+def test_search_fallback_passes_cookie_file_to_ytdlp(monkeypatch):
+    extractor_options = []
+
+    class FakeYDL:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def extract_info(self, query, download=False):
+            return {
+                "entries": [
+                    {
+                        "id": "id",
+                        "title": "Artist - Track",
+                        "uploader": "Artist",
+                        "duration": 180,
+                        "thumbnail": "thumb",
+                        "url": "https://www.youtube.com/watch?v=id",
+                    }
+                ]
+            }
+
+    def fake_youtube_dl(options, **kwargs):
+        extractor_options.append(options)
+        return FakeYDL()
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.YTMusicResolver",
+        lambda: (_ for _ in ()).throw(RuntimeError("unavailable")),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.SpotifyExtractor.search_track",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("unavailable")),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.yt_dlp.YoutubeDL",
+        fake_youtube_dl,
+    )
+
+    result = DownloadPipeline._resolve_search_query(
+        "Artist Track", cookie_file="cookies.txt"
+    )
+
+    assert result.tracks[0].title == "Track"
+    assert extractor_options[0]["cookiefile"] == str(
+        Path("cookies.txt").expanduser()
+    )
+

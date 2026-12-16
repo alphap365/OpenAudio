@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from openaudio.core import config
 
@@ -32,6 +33,39 @@ def test_get_download_options_applies_overrides_and_clamps_concurrency(
     assert options.format == "flac"
     assert options.output_dir == tmp_path
     assert options.concurrent_downloads == 5
+
+
+def test_get_download_options_reads_cookie_archive_and_m3u_settings(config_file):
+    config_file.write_text(
+        json.dumps(
+            {
+                "output_dir": str(config_file.parent),
+                "cookie_file": "~/cookies.txt",
+                "archive_file": "~/archive.txt",
+                "save_m3u": "true",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    options = config.get_download_options()
+
+    assert options.cookie_file == Path("~/cookies.txt").expanduser()
+    assert options.archive_file == Path("~/archive.txt").expanduser()
+    assert options.save_m3u is True
+
+
+def test_get_download_options_treats_blank_paths_as_unset(config_file):
+    config_file.write_text(
+        json.dumps({"cookie_file": "  ", "archive_file": "", "save_m3u": "false"}),
+        encoding="utf-8",
+    )
+
+    options = config.get_download_options()
+
+    assert options.cookie_file is None
+    assert options.archive_file is None
+    assert options.save_m3u is False
 
 
 def test_get_download_options_migrates_legacy_default_filename(monkeypatch):

@@ -38,6 +38,29 @@ def test_generate_filename_honors_naming_template(track_metadata, download_optio
     assert filename == "04. Track - Lead Artist, Guest [1999].mp3"
 
 
+def test_generate_filename_supports_extended_metadata_variables(
+    track_metadata, download_options
+):
+    download_options.naming_template = (
+        "{track_number_padded}. {title} [{genre}] {duration}s "
+        "{disc_number}-{total_tracks} {isrc}"
+    )
+    track_metadata.track_number = 4
+    track_metadata.total_tracks = 12
+    track_metadata.disc_number = 2
+    track_metadata.genre = "Synth/Pop"
+    track_metadata.duration_seconds = 185.6
+    track_metadata.isrc = "USABC1234567"
+
+    filename = Sequencer.generate_filename(
+        track_metadata, download_options, total_tracks=12, index=4
+    )
+
+    assert filename == (
+        "04. Track [Synth_Pop] 186s 2-12 USABC1234567.mp3"
+    )
+
+
 def test_generate_filename_drops_index_when_sequential_naming_is_off(
     track_metadata, download_options
 ):

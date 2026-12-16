@@ -66,6 +66,39 @@ def test_matcher_prefers_ytmusic_sources(monkeypatch):
     )
 
 
+def test_matcher_forwards_cookie_file_to_fallback_search(monkeypatch, tmp_path):
+    track = TrackMetadata(title="Track", artists=["Artist"], duration_seconds=180)
+    extractor_options = []
+
+    monkeypatch.setattr(
+        "openaudio.core.matcher.YTMusicResolver",
+        lambda: FakeResolver(error=RuntimeError("YTMusic unavailable")),
+    )
+
+    class FakeYDL:
+        def __init__(self, options):
+            extractor_options.append(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def extract_info(self, query, download=False):
+            return {"entries": []}
+
+    monkeypatch.setattr(
+        "openaudio.core.matcher.yt_dlp.YoutubeDL",
+        lambda options, **kwargs: FakeYDL(options),
+    )
+    cookie_file = tmp_path / "cookies.txt"
+
+    AudioMatcher.get_ranked_candidates(track, cookie_file=cookie_file)
+
+    assert extractor_options[0]["cookiefile"] == str(cookie_file.expanduser())
+
+
 def test_matcher_keeps_legacy_fallback_when_ytmusic_fails(monkeypatch):
     track = TrackMetadata(
         title="Track",
