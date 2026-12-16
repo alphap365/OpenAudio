@@ -56,7 +56,7 @@ for index, track in enumerate(playlist.tracks, start=1):
     )
 ```
 
-`resolve_input` accepts Spotify and YouTube URLs, as well as a search query. Pass `search_source="auto" | "spotify" | "ytmusic"` to choose the catalog used for typed queries; explicit URLs are never rerouted. `process_track` returns the destination `Path`, fills blank album/year/cover metadata from Spotify when enabled, and can report progress through its optional callback. Set `DownloadOptions.fill_missing_metadata=False` (or pass `--no-fill-metadata`) to keep the discovery source's metadata untouched. For model types such as `DownloadOptions`, `TrackMetadata`, and `PlaylistInfo`, import from `openaudio.core.models`.
+`resolve_input` accepts Spotify, YouTube, SoundCloud, and Bandcamp URLs, as well as a search query. Pass `search_source="auto" | "spotify" | "ytmusic"` to choose the catalog used for typed queries; explicit URLs are never rerouted. Pass `cookie_file=...` (or set `cookie_file` in config / `--cookie-file`) to authenticate yt-dlp requests. `process_track` returns the destination `Path`, fills blank album/year/cover metadata from Spotify when enabled, skips tracks already in `archive_file`, and can report progress through its optional callback. Set `DownloadOptions.fill_missing_metadata=False` (or pass `--no-fill-metadata`) to keep the discovery source's metadata untouched. For model types such as `DownloadOptions`, `TrackMetadata`, and `PlaylistInfo`, import from `openaudio.core.models`.
 
 Use `DownloadPipeline.search_tracks(query, search_source=..., limit=...)` when you need several catalog results instead of the single best match. It follows the same source order and returns a `PlaylistInfo` whose tracks can be downloaded individually.
 

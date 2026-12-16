@@ -9,6 +9,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- `--cookie-file` / `cookie_file` support for yt-dlp: a Netscape-format
+  cookies file is forwarded to YouTube metadata resolution, YT Music and yt-dlp
+  search fallback, audio downloads, and streaming.
+- Persistent download archive (`--archive` / `archive_file`): tracks recorded
+  after a successful download are skipped on later runs regardless of filename
+  or template changes, with skipped entries reported through normal progress.
+- M3U8 playlist export (`--m3u` / `save_m3u`): multi-track downloads write an
+  extended `.m3u8` playlist next to the audio files, also available as a
+  **SAVE M3U** toggle in the Settings tab.
+- Additional output filename-template variables: `{track_number_padded}`,
+  `{total_tracks}`, `{disc_number}`, `{genre}`, `{isrc}`, and `{duration}`.
 - pipx support for the npm launcher setup process, used after uv and before
   pip so OpenAudio can be installed across a wider range of environments.
 - Local Stream playback now extracts embedded cover art from supported audio

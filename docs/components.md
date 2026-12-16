@@ -14,6 +14,9 @@ This page maps the source package to its primary responsibilities. Paths are rel
 | `core/matcher.py` | Find and rank YouTube audio candidates, preferring canonical YTMusic results |
 | `core/enrichment.py` | Fill missing album, year, cover, artist, and duration metadata from Spotify without overwriting values |
 | `core/downloader.py` | Download and convert audio with yt-dlp |
+| `core/archive.py` | Persistent text archive of downloaded tracks used to skip repeats |
+| `core/m3u.py` | Write extended `.m3u8` playlists for multi-track downloads |
+| `core/ytdlp_utils.py` | Shared yt-dlp option helpers such as cookie-file handling |
 | `core/streaming.py` | Resolve playable audio URLs and manage python-vlc/LibVLC playback sessions |
 | `core/lyrics.py` | Fetch lyrics and write synced `.lrc` files |
 | `core/tagger.py` | Write audio metadata, artwork, and lyrics for supported formats |
@@ -29,7 +32,7 @@ This page maps the source package to its primary responsibilities. Paths are rel
 
 - `PlaylistInfo` groups the source metadata and tracks for a single input.
 - `TrackMetadata` carries identifying information used for matching, download, and tagging.
-- `DownloadOptions` contains output format, quality, folder, lyrics, metadata-fill, and concurrency settings.
+- `DownloadOptions` contains output format, quality, folder, lyrics, metadata-fill, concurrency, archive, M3U export, and yt-dlp cookie settings.
 - `DownloadProgress` reports a track's current status and output path to the UI.
 
 The package-root functions are listed in the [Python API guide](python-api.md).
