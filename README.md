@@ -82,25 +82,31 @@ and scroll through the gallery.
 <details>
 <summary>⬇️ Download tab</summary>
 <br />
-<img src="docs/assets/Download.png" alt="OpenAudio Download tab" width="100%" />
+<img src="docs/assets/download.png" alt="OpenAudio Download tab" width="100%" />
 </details>
 
 <details>
 <summary>🔎 Search tab</summary>
 <br />
-<img src="docs/assets/Search.png" alt="OpenAudio Search tab" width="100%" />
+<img src="docs/assets/search.png" alt="OpenAudio Search tab" width="100%" />
 </details>
 
 <details>
 <summary>▶️ Stream tab</summary>
 <br />
-<img src="docs/assets/Stream.png" alt="OpenAudio Stream tab with playback controls and timeline" width="100%" />
+<img src="docs/assets/stream.png" alt="OpenAudio Stream tab with playback controls and timeline" width="100%" />
+</details>
+
+<details>
+<summary>🎼 Library tab</summary>
+<br />
+<img src="docs/assets/library.png" alt="OpenAudio Library tab with local tracks and playlist controls" width="100%" />
 </details>
 
 <details>
 <summary>⚙️ Settings tab</summary>
 <br />
-<img src="docs/assets/Settings.png" alt="OpenAudio Settings tab" width="100%" />
+<img src="docs/assets/settings.png" alt="OpenAudio Settings tab" width="100%" />
 </details>
 
 ---
