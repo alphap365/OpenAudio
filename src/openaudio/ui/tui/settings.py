@@ -71,6 +71,7 @@ class SettingsTabMixin:
         config_to_save["fetch_lyrics"] = self.fetch_lyrics
         config_to_save["romanize_lyrics"] = self.romanize_lyrics
         config_to_save["save_lrc"] = self.save_lrc
+        config_to_save["save_m3u"] = self.save_m3u
         config_to_save["overwrite"] = self.overwrite
         config_to_save["concurrent_downloads"] = self.concurrent_downloads
         config_to_save["fill_missing_metadata"] = self.fill_missing_metadata

@@ -30,6 +30,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "auto_save_playlists": True,
     "scan_library_on_start": False,
     "search_source": "auto",
+    "cookie_file": "",
+    "archive_file": "",
+    "save_m3u": False,
     "max_retries": 3,
     "rate_limit_delay": 1.2,
     "mobile_mode": False,
@@ -75,7 +78,12 @@ def _read_json_object(path: Path) -> Dict[str, Any] | None:
 def _normalize_config(data: Dict[str, Any]) -> Dict[str, Any]:
     config = dict(DEFAULT_CONFIG)
     config.update(data)
-    for key in ("auto_index_downloads", "auto_save_playlists", "scan_library_on_start"):
+    for key in (
+        "auto_index_downloads",
+        "auto_save_playlists",
+        "scan_library_on_start",
+        "save_m3u",
+    ):
         value = config.get(key, DEFAULT_CONFIG[key])
         if isinstance(value, str):
             config[key] = value.strip().casefold() in {"1", "true", "yes", "on"}
@@ -84,6 +92,9 @@ def _normalize_config(data: Dict[str, Any]) -> Dict[str, Any]:
     config["search_source"] = _coerce_choice(
         config.get("search_source"), "auto", SUPPORTED_SEARCH_SOURCES
     )
+    for key in ("cookie_file", "archive_file"):
+        value = config.get(key)
+        config[key] = str(value).strip() if value else ""
     return config
 
 
@@ -135,6 +146,11 @@ def save_config(config: Dict[str, Any]) -> Path | None:
         except OSError:
             return None
 
+def _optional_path(value: Any) -> Path | None:
+    text = str(value or "").strip()
+    return Path(text).expanduser() if text else None
+
+
 def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOptions:
     cfg = load_config()
     if overrides:
@@ -172,4 +188,7 @@ def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOpt
         concurrent_downloads=_coerce_int(
             cfg.get("concurrent_downloads", 3), 3, minimum=1, maximum=5
         ),
+        cookie_file=_optional_path(cfg.get("cookie_file")),
+        archive_file=_optional_path(cfg.get("archive_file")),
+        save_m3u=bool(cfg.get("save_m3u", False)),
     )

@@ -11,6 +11,7 @@ import yt_dlp
 from openaudio.core.downloader import AudioDownloader
 from openaudio.core.matcher import AudioMatcher
 from openaudio.core.models import TrackMetadata
+from openaudio.core.ytdlp_utils import cookie_options
 
 logger = logging.getLogger(__name__)
 _VLC_DLL_HANDLES: list[Any] = []
@@ -27,9 +28,15 @@ class AudioStreamer:
     }
 
     @classmethod
-    def resolve_stream(cls, track: TrackMetadata) -> Tuple[str, Dict[str, str]]:
+    def resolve_stream(
+        cls, track: TrackMetadata, cookie_file: Any = None
+    ) -> Tuple[str, Dict[str, str]]:
         if track.source_provider in ("bandcamp", "soundcloud") and track.source_url:
             candidates = [(track.source_url, 100.0)]
+        elif cookie_file:
+            candidates = AudioMatcher.get_ranked_candidates(
+                track, cookie_file=cookie_file
+            )
         else:
             candidates = AudioMatcher.get_ranked_candidates(track)
         if not candidates:
@@ -45,6 +52,7 @@ class AudioStreamer:
                     "extractor_args": {
                         "youtube": {"player_client": client_profile}
                     },
+                    **cookie_options(cookie_file),
                 }
                 try:
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -77,9 +85,15 @@ class AudioStreamer:
         ) from last_error
 
     @classmethod
-    def open_session(cls, track: TrackMetadata) -> "VLCStreamSession":
+    def open_session(
+        cls, track: TrackMetadata, cookie_file: Any = None
+    ) -> "VLCStreamSession":
         vlc = cls._load_vlc()
-        stream_url, headers = cls.resolve_stream(track)
+        stream_url, headers = (
+            cls.resolve_stream(track, cookie_file=cookie_file)
+            if cookie_file
+            else cls.resolve_stream(track)
+        )
 
         try:
             instance = vlc.Instance("--no-video")
@@ -154,8 +168,12 @@ class AudioStreamer:
             raise
 
     @classmethod
-    def play_track(cls, track: TrackMetadata) -> None:
-        session = cls.open_session(track)
+    def play_track(cls, track: TrackMetadata, cookie_file: Any = None) -> None:
+        session = (
+            cls.open_session(track, cookie_file=cookie_file)
+            if cookie_file
+            else cls.open_session(track)
+        )
         try:
             session.play()
 

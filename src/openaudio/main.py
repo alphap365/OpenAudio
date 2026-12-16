@@ -116,6 +116,25 @@ def parse_args():
         help="Do not fill missing album/year/cover metadata from Spotify",
     )
     parser.add_argument(
+        "--cookie-file",
+        type=str,
+        default=None,
+        help="Path to a Netscape cookies.txt file for yt-dlp (YouTube/YT Music)",
+    )
+    parser.add_argument(
+        "--archive",
+        type=str,
+        default=None,
+        help="Path to a text archive of downloaded tracks to skip on future runs",
+    )
+    parser.add_argument(
+        "--m3u",
+        dest="save_m3u",
+        action="store_true",
+        default=None,
+        help="Save an .m3u8 playlist next to multi-track downloads",
+    )
+    parser.add_argument(
         "--mobile",
         "--simple",
         dest="mobile",
@@ -200,6 +219,9 @@ def main():
         "mobile_mode": True if (args.mobile or is_narrow_screen()) else None,
         "concurrent_downloads": args.concurrent_downloads,
         "fill_missing_metadata": args.fill_missing_metadata,
+        "cookie_file": args.cookie_file,
+        "archive_file": args.archive,
+        "save_m3u": args.save_m3u,
     }
     options = get_download_options(overrides)
     search_source = args.search_source or get_search_source()

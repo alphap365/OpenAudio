@@ -106,6 +106,9 @@ class DownloadOptions:
     mobile_mode: bool = False
     concurrent_downloads: int = 3
     quiet: bool = False
+    cookie_file: Optional[Path] = None
+    archive_file: Optional[Path] = None
+    save_m3u: bool = False
     cancel_event: Optional[Event] = field(default=None, repr=False, compare=False)
     pause_event: Optional[Event] = field(default=None, repr=False, compare=False)
 

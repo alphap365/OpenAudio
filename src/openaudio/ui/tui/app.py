@@ -104,6 +104,7 @@ class OpenAudioApp(
         self.fetch_lyrics = self.config.get("fetch_lyrics", True)
         self.romanize_lyrics = self.config.get("romanize_lyrics", True)
         self.save_lrc = self.config.get("save_lrc", False)
+        self.save_m3u = self.config.get("save_m3u", False)
         self.overwrite = self.config.get("overwrite", False)
         self.fill_missing_metadata = self.config.get("fill_missing_metadata", True)
         self.auto_index_downloads = self.config.get("auto_index_downloads", True)
@@ -387,10 +388,19 @@ class OpenAudioApp(
                         ovr_cls = "toggle-btn-active" if self.overwrite else "toggle-btn"
                         yield Button(f"OVERWRITE: {'ON' if self.overwrite else 'OFF'}", id="toggle-overwrite", classes=ovr_cls)
 
+                    with Horizontal(classes="toggle-row"):
+                        m3u_cls = "toggle-btn-active" if self.save_m3u else "toggle-btn"
+                        yield Button(
+                            f"SAVE M3U: {'ON' if self.save_m3u else 'OFF'}",
+                            id="toggle-save-m3u",
+                            classes=m3u_cls,
+                        )
+
                     yield Label(
                         "Synced LRC export requires lyrics to be enabled. "
                         "Romanize converts non-Latin lyrics (Indic, Arabic, "
-                        "Cyrillic, Korean, CJK, and more) to Latin letters.",
+                        "Cyrillic, Korean, CJK, and more) to Latin letters. "
+                        "SAVE M3U writes an .m3u8 playlist beside multi-track downloads.",
                         classes="settings-help",
                     )
 
@@ -542,6 +552,7 @@ class OpenAudioApp(
             "toggle-artwork",
             "toggle-lyrics",
             "toggle-save-lrc",
+            "toggle-save-m3u",
             "toggle-overwrite",
         }:
             self._mark_settings_unsaved()
@@ -701,6 +712,12 @@ class OpenAudioApp(
             btn = self.query_one("#toggle-save-lrc", Button)
             btn.label = f"SAVE LRC: {'ON' if self.save_lrc else 'OFF'}"
             self._update_toggle_style(btn, self.save_lrc)
+
+        elif btn_id == "toggle-save-m3u":
+            self.save_m3u = not self.save_m3u
+            btn = self.query_one("#toggle-save-m3u", Button)
+            btn.label = f"SAVE M3U: {'ON' if self.save_m3u else 'OFF'}"
+            self._update_toggle_style(btn, self.save_m3u)
 
         elif btn_id == "toggle-overwrite":
             self.overwrite = not self.overwrite

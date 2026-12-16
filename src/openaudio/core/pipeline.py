@@ -4,6 +4,7 @@ import threading
 from typing import Callable, Dict, List, Optional
 import yt_dlp
 
+from openaudio.core.archive import DownloadArchive
 from openaudio.core.downloader import AudioDownloader, DownloadCancelled
 from openaudio.core.enrichment import MetadataEnricher
 from openaudio.core.lyrics import LyricsFetcher
@@ -20,6 +21,7 @@ from openaudio.core.sources import ExternalSourceResolver
 from openaudio.core.spotify import SpotifyExtractor
 from openaudio.core.tagger import AudioTagger
 from openaudio.core.youtube import YouTubeExtractor
+from openaudio.core.ytdlp_utils import cookie_options
 from openaudio.core.ytmusic import YTMusicResolver
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,7 @@ class DownloadPipeline:
         spotify_client_id: str = "",
         spotify_client_secret: str = "",
         search_source: str = "auto",
+        cookie_file: Optional[Path | str] = None,
     ) -> PlaylistInfo:
         query = query_or_url.strip()
 
@@ -44,21 +47,32 @@ class DownloadPipeline:
             )
 
         if YouTubeExtractor.is_youtube_url(query):
+            if cookie_file:
+                return YouTubeExtractor.get_metadata(query, cookie_file=cookie_file)
             return YouTubeExtractor.get_metadata(query)
 
         if ExternalSourceResolver.provider_for_url(query):
             return ExternalSourceResolver.resolve(query)
 
+        if cookie_file:
+            return cls._resolve_search_query(
+                query, search_source=search_source, cookie_file=cookie_file
+            )
         return cls._resolve_search_query(query, search_source=search_source)
 
     @classmethod
     def _resolve_search_query(
-        cls, query: str, search_source: str = "auto"
+        cls,
+        query: str,
+        search_source: str = "auto",
+        cookie_file: Optional[Path | str] = None,
     ) -> PlaylistInfo:
         source = cls._normalize_search_source(search_source)
         last_error: Optional[Exception] = None
 
-        for label, search in cls._search_attempts(source):
+        for label, search in cls._search_attempts(
+            source, cookie_file=cookie_file
+        ):
             try:
                 return search(query)
             except Exception as exc:
@@ -69,14 +83,20 @@ class DownloadPipeline:
 
     @classmethod
     def search_tracks(
-        cls, query: str, search_source: str = "auto", limit: int = 10
+        cls,
+        query: str,
+        search_source: str = "auto",
+        limit: int = 10,
+        cookie_file: Optional[Path | str] = None,
     ) -> PlaylistInfo:
         """Return several catalog results for the live search tab."""
 
         source = cls._normalize_search_source(search_source)
         last_error: Optional[Exception] = None
 
-        for label, search in cls._search_attempts(source, limit=limit):
+        for label, search in cls._search_attempts(
+            source, limit=limit, cookie_file=cookie_file
+        ):
             try:
                 return search(query)
             except Exception as exc:
@@ -91,21 +111,33 @@ class DownloadPipeline:
         return source if source in ("auto", "spotify", "ytmusic") else "auto"
 
     @classmethod
-    def _search_attempts(cls, source: str, limit: Optional[int] = None):
+    def _search_attempts(
+        cls,
+        source: str,
+        limit: Optional[int] = None,
+        cookie_file: Optional[Path | str] = None,
+    ):
+        def ytdlp(query: str) -> PlaylistInfo:
+            if cookie_file:
+                return cls._search_ytdlp_tracks(
+                    query, limit, cookie_file=cookie_file
+                )
+            return cls._search_ytdlp_tracks(query, limit)
+
         if source == "spotify":
             return [
                 ("Spotify", lambda q: cls._search_spotify_tracks(q, limit)),
-                ("yt-dlp", lambda q: cls._search_ytdlp_tracks(q, limit)),
+                ("yt-dlp", ytdlp),
             ]
         if source == "ytmusic":
             return [
                 ("YTMusic", lambda q: cls._search_ytmusic_tracks(q, limit)),
-                ("yt-dlp", lambda q: cls._search_ytdlp_tracks(q, limit)),
+                ("yt-dlp", ytdlp),
             ]
         return [
             ("YTMusic", lambda q: cls._search_ytmusic_tracks(q, limit)),
             ("Spotify", lambda q: cls._search_spotify_tracks(q, limit)),
-            ("yt-dlp", lambda q: cls._search_ytdlp_tracks(q, limit)),
+            ("yt-dlp", ytdlp),
         ]
 
     @classmethod
@@ -142,7 +174,12 @@ class DownloadPipeline:
         return SpotifyExtractor.search_tracks(query, limit=limit)
 
     @classmethod
-    def _search_ytdlp_entries(cls, query: str, limit: int) -> List[dict]:
+    def _search_ytdlp_entries(
+        cls,
+        query: str,
+        limit: int,
+        cookie_file: Optional[Path | str] = None,
+    ) -> List[dict]:
         ydl_opts = {
             "extract_flat": True,
             "skip_download": True,
@@ -157,6 +194,8 @@ class DownloadPipeline:
                 }
             },
         }
+        if cookie_file:
+            ydl_opts.update(cookie_options(cookie_file))
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             res = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
         if not res or "entries" not in res or not res["entries"]:
@@ -204,9 +243,14 @@ class DownloadPipeline:
 
     @classmethod
     def _search_ytdlp_tracks(
-        cls, query: str, limit: Optional[int] = None
+        cls,
+        query: str,
+        limit: Optional[int] = None,
+        cookie_file: Optional[Path | str] = None,
     ) -> PlaylistInfo:
-        entries = cls._search_ytdlp_entries(query, limit or 1)
+        entries = cls._search_ytdlp_entries(
+            query, limit or 1, cookie_file=cookie_file
+        )
         tracks = [
             cls._track_from_ytdlp_entry(
                 entry,
@@ -261,6 +305,21 @@ class DownloadPipeline:
             index=index,
         )
 
+        if options.archive_file is not None:
+            if DownloadArchive(options.archive_file).contains(track):
+                if progress_callback:
+                    progress_callback(
+                        DownloadProgress(
+                            current_track_idx=index,
+                            total_tracks=total_tracks,
+                            track_title=track.title,
+                            status=TrackStatus.SKIPPED,
+                            download_percent=100.0,
+                            output_path=dest_path,
+                        )
+                    )
+                return dest_path
+
         if dest_path.exists() and dest_path.stat().st_size < 100_000:
             try:
                 dest_path.unlink()
@@ -303,7 +362,7 @@ class DownloadPipeline:
 
         preexisting_dest = dest_path.exists()
         try:
-            return cls._process_track_to_destination(
+            result = cls._process_track_to_destination(
                 track,
                 options,
                 dest_path,
@@ -312,6 +371,9 @@ class DownloadPipeline:
                 index,
                 progress_callback,
             )
+            if options.archive_file is not None:
+                DownloadArchive(options.archive_file).add(track)
+            return result
         finally:
             if collision_coordinator:
                 collision_coordinator.release(dest_path)
@@ -349,6 +411,10 @@ class DownloadPipeline:
 
         if track.source_provider in ("bandcamp", "soundcloud") and track.source_url:
             candidates = [(track.source_url, 100.0)]
+        elif options.cookie_file:
+            candidates = AudioMatcher.get_ranked_candidates(
+                track, cookie_file=options.cookie_file
+            )
         else:
             candidates = AudioMatcher.get_ranked_candidates(track)
         if not candidates:

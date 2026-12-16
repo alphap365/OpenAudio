@@ -51,11 +51,20 @@ class SearchTabMixin:
             local_error = str(exc)
 
         try:
-            playlist = DownloadPipeline.search_tracks(
-                query,
-                search_source=self.active_search_source,
-                limit=10,
-            )
+            cookie_file = self.config.get("cookie_file")
+            if cookie_file:
+                playlist = DownloadPipeline.search_tracks(
+                    query,
+                    search_source=self.active_search_source,
+                    limit=10,
+                    cookie_file=cookie_file,
+                )
+            else:
+                playlist = DownloadPipeline.search_tracks(
+                    query,
+                    search_source=self.active_search_source,
+                    limit=10,
+                )
 
             results = []
             for idx, track in enumerate(playlist.tracks, 1):

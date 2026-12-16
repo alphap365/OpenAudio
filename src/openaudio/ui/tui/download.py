@@ -8,16 +8,18 @@ import logging
 from pathlib import Path
 import threading
 from time import monotonic, sleep
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from textual import work
 from textual.containers import Vertical
 from textual.widgets import Button, Label, ProgressBar
 
 from openaudio.core.downloader import DownloadCancelled
+from openaudio.core.m3u import write_playlist_m3u8
 from openaudio.core.models import DownloadProgress, PlaylistInfo, TrackStatus
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.core.sequencer import FilenameCollisionCoordinator
+from openaudio.utils.formatting import sanitize_filename
 
 from .widgets import ActionDialog, FilenameConflictScreen
 
@@ -137,11 +139,16 @@ class DownloadTabMixin:
 
         try:
             if playlist_info is None:
+                resolve_kwargs: Dict[str, Any] = {
+                    "spotify_client_id": self.config.get("spotify_client_id", ""),
+                    "spotify_client_secret": self.config.get("spotify_client_secret", ""),
+                    "search_source": self.active_search_source,
+                }
+                if opts.cookie_file:
+                    resolve_kwargs["cookie_file"] = opts.cookie_file
                 playlist_info = DownloadPipeline.resolve_input(
                     query_or_url,
-                    spotify_client_id=self.config.get("spotify_client_id", ""),
-                    spotify_client_secret=self.config.get("spotify_client_secret", ""),
-                    search_source=self.active_search_source,
+                    **resolve_kwargs,
                 )
 
             total_tracks = len(playlist_info.tracks)
@@ -177,6 +184,7 @@ class DownloadTabMixin:
             failed_count = 0
             completed_count = 0
             active_tracks: Dict[int, DownloadProgress] = {}
+            output_paths: Dict[int, Path] = {}
             failures: List[str] = []
             active_lock = threading.Lock()
             last_ui_update = 0.0
@@ -254,6 +262,8 @@ class DownloadTabMixin:
                         collision_coordinator=collision_coordinator,
                         collision_prompt=prompt_filename_collision,
                     )
+                    with active_lock:
+                        output_paths[idx] = output_path
                     if self.auto_index_downloads:
                         try:
                             self._get_library().add_track(track, output_path)
@@ -323,6 +333,17 @@ class DownloadTabMixin:
             else:
                 with ThreadPoolExecutor(max_workers=concurrency) as executor:
                     list(executor.map(download_one, track_items))
+
+            if opts.save_m3u and total_tracks > 1:
+                try:
+                    target_dir = opts.output_dir
+                    if folder_name:
+                        target_dir = target_dir / sanitize_filename(folder_name)
+                    with active_lock:
+                        paths = dict(output_paths)
+                    write_playlist_m3u8(playlist_info, paths, target_dir)
+                except Exception:
+                    logger.exception("Could not write M3U playlist")
 
             self.app.call_from_thread(
                 self._on_download_complete,

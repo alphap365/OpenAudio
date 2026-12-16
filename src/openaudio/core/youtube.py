@@ -1,9 +1,11 @@
 import re
 import urllib.parse
+from pathlib import Path
 from typing import List, Optional
 import yt_dlp
 
 from openaudio.core.models import PlaylistInfo, TrackMetadata
+from openaudio.core.ytdlp_utils import cookie_options
 
 class YouTubeExtractor:
 
@@ -84,24 +86,32 @@ class YouTubeExtractor:
         return sorted_thumbs[0].get("url")
 
     @classmethod
-    def get_metadata(cls, url: str) -> PlaylistInfo:
+    def get_metadata(
+        cls, url: str, cookie_file: Optional[Path | str] = None
+    ) -> PlaylistInfo:
         video_id = cls.parse_video_id(url)
 
         if video_id:
 
             canonical_url = f"https://www.youtube.com/watch?v={video_id}"
-            return cls._fetch_single_track(canonical_url, video_id)
+            return cls._fetch_single_track(canonical_url, video_id, cookie_file)
         else:
-            return cls._fetch_playlist(url)
+            return cls._fetch_playlist(url, cookie_file)
 
     @classmethod
-    def _fetch_single_track(cls, canonical_url: str, video_id: str) -> PlaylistInfo:
+    def _fetch_single_track(
+        cls,
+        canonical_url: str,
+        video_id: str,
+        cookie_file: Optional[Path | str] = None,
+    ) -> PlaylistInfo:
         ydl_opts = {
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
             "skip_download": True,
             "extractor_args": cls.YDL_EXTRACTOR_ARGS,
+            **cookie_options(cookie_file),
         }
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -162,7 +172,9 @@ class YouTubeExtractor:
         )
 
     @classmethod
-    def _fetch_playlist(cls, url: str) -> PlaylistInfo:
+    def _fetch_playlist(
+        cls, url: str, cookie_file: Optional[Path | str] = None
+    ) -> PlaylistInfo:
         ydl_opts = {
             "extract_flat": "in_playlist",
             "skip_download": True,
@@ -170,6 +182,7 @@ class YouTubeExtractor:
             "no_warnings": True,
             "playlistend": 500,
             "extractor_args": cls.YDL_EXTRACTOR_ARGS,
+            **cookie_options(cookie_file),
         }
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -185,7 +198,7 @@ class YouTubeExtractor:
 
             vid = info.get("id")
             canon = f"https://www.youtube.com/watch?v={vid}" if vid else url
-            return cls._fetch_single_track(canon, vid or "")
+            return cls._fetch_single_track(canon, vid or "", cookie_file)
 
         playlist_title = info.get("title") or "YouTube Playlist"
         author = info.get("uploader") or info.get("channel") or "YouTube"

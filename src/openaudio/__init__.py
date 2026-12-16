@@ -1,5 +1,5 @@
 
-__version__ = "1.1.4"
+__version__ = "1.1.5"
 
 from .core.config import get_download_options, load_config, save_config
 from .main import main, normalize_quality, parse_args

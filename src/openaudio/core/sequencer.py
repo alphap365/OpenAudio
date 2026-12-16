@@ -88,11 +88,21 @@ class Sequencer:
                 index=index,
                 index_padded=padded_idx,
                 track_number=track.track_number,
+                track_number_padded=pad_number(
+                    track.track_number or 1,
+                    track.total_tracks or 1,
+                    min_digits=2,
+                ),
+                total_tracks=track.total_tracks or 1,
+                disc_number=track.disc_number or 1,
                 title=title_clean,
                 artist=artist_clean,
                 album_artist=sanitize_filename(track.album_artist or track.primary_artist),
                 album=album_clean,
                 year=track.release_year or "",
+                genre=sanitize_filename(track.genre) if track.genre else "",
+                isrc=track.isrc or "",
+                duration=int(round(track.duration_seconds or 0)),
             )
         except (AttributeError, IndexError, KeyError, ValueError):
             stem = fallback

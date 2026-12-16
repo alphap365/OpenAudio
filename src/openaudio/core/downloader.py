@@ -6,6 +6,7 @@ from typing import Callable, Optional
 import yt_dlp
 
 from openaudio.core.models import DownloadOptions, DownloadProgress, TrackMetadata, TrackStatus
+from openaudio.core.ytdlp_utils import cookie_options
 
 
 class DownloadCancelled(RuntimeError):
@@ -168,6 +169,7 @@ class AudioDownloader:
                     "retries": retries,
                     "fragment_retries": retries,
                     "socket_timeout": 25,
+                    **cookie_options(options.cookie_file),
                 }
 
                 try:

@@ -1,11 +1,13 @@
 import logging
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 from rapidfuzz import fuzz
 import yt_dlp
 
 from openaudio.core.models import TrackMetadata, is_missing_album
 from openaudio.core.youtube import YouTubeExtractor
+from openaudio.core.ytdlp_utils import cookie_options
 from openaudio.core.ytmusic import YTMusicResolver
 
 # Keep a stable reference for scoring fallbacks. Tests and callers may replace
@@ -35,6 +37,7 @@ class AudioMatcher:
         cls,
         track: TrackMetadata,
         exclude_ids: Optional[Set[str]] = None,
+        cookie_file: Optional[Path | str] = None,
     ) -> List[Tuple[str, float]]:
         excluded = exclude_ids or set()
         candidates: Dict[str, float] = {}
@@ -94,7 +97,9 @@ class AudioMatcher:
         # The yt-dlp fallback is only needed when the catalog could not provide
         # a high-confidence source.
         if max(candidates.values(), default=0.0) < cls.HIGH_CONFIDENCE_SCORE:
-            cls._add_ytdlp_candidates(track, candidates, excluded)
+            cls._add_ytdlp_candidates(
+                track, candidates, excluded, cookie_file=cookie_file
+            )
 
         ranked = sorted(candidates.items(), key=lambda x: x[1], reverse=True)
         return ranked
@@ -120,6 +125,7 @@ class AudioMatcher:
         track: TrackMetadata,
         candidates: Dict[str, float],
         excluded: Set[str],
+        cookie_file: Optional[Path | str] = None,
     ) -> None:
         clean_title = re.sub(r"\s*[\(\[].*?[\)\]]", "", track.title).strip()
         queries: List[str] = []
@@ -142,6 +148,7 @@ class AudioMatcher:
             "no_warnings": True,
             "geo_bypass": True,
             "extractor_args": cls.YDL_EXTRACTOR_ARGS,
+            **cookie_options(cookie_file),
         }
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:

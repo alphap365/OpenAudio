@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
 import threading
+from typing import Any
 from rich.console import Console
 from rich.progress import (
     BarColumn,
@@ -14,6 +15,7 @@ from rich.progress import (
 from rich.prompt import Prompt
 
 from openaudio.core.config import load_config
+from openaudio.core.m3u import write_playlist_m3u8
 from openaudio.core.models import DownloadOptions, DownloadProgress, TrackStatus
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.core.sequencer import FilenameCollisionCoordinator
@@ -40,11 +42,16 @@ def execute_stream(query_or_url: str, search_source: str = "") -> int:
 
     with console.status("[bold white]Resolving track...[/bold white]", spinner="dots"):
         try:
+            resolve_kwargs: dict[str, Any] = {
+                "spotify_client_id": cfg.get("spotify_client_id", ""),
+                "spotify_client_secret": cfg.get("spotify_client_secret", ""),
+                "search_source": source,
+            }
+            if cfg.get("cookie_file"):
+                resolve_kwargs["cookie_file"] = cfg["cookie_file"]
             playlist = DownloadPipeline.resolve_input(
                 query_or_url,
-                spotify_client_id=cfg.get("spotify_client_id", ""),
-                spotify_client_secret=cfg.get("spotify_client_secret", ""),
-                search_source=source,
+                **resolve_kwargs,
             )
         except Exception as exc:
             ui.display_error_popup(
@@ -65,7 +72,10 @@ def execute_stream(query_or_url: str, search_source: str = "") -> int:
     track = playlist.tracks[0]
     console.print(f"Now playing: {track.artist_str} - {track.title}")
     try:
-        AudioStreamer.play_track(track)
+        if cfg.get("cookie_file"):
+            AudioStreamer.play_track(track, cookie_file=cfg["cookie_file"])
+        else:
+            AudioStreamer.play_track(track)
     except Exception as exc:
         ui.display_error_popup(
             title="Stream Playback Failed",
@@ -126,11 +136,16 @@ def execute_download(
 
     with console.status("[bold white]Fetching metadata...[/bold white]", spinner="dots"):
         try:
+            resolve_kwargs: dict[str, Any] = {
+                "spotify_client_id": sp_id,
+                "spotify_client_secret": sp_secret,
+                "search_source": source,
+            }
+            if options.cookie_file:
+                resolve_kwargs["cookie_file"] = options.cookie_file
             playlist = DownloadPipeline.resolve_input(
                 query_or_url,
-                spotify_client_id=sp_id,
-                spotify_client_secret=sp_secret,
-                search_source=source,
+                **resolve_kwargs,
             )
         except Exception as e:
             ui.display_error_popup(
@@ -159,9 +174,24 @@ def execute_download(
 
     successful = 0
     failed = 0
+    output_paths: dict[int, Path] = {}
+    output_lock = threading.Lock()
 
     concurrency = max(1, min(5, getattr(options, "concurrent_downloads", 3)))
     collision_coordinator = FilenameCollisionCoordinator()
+
+    def record_output(index: int, path: Path) -> None:
+        with output_lock:
+            output_paths[index] = path
+
+    def write_playlist_file() -> None:
+        if not options.save_m3u or playlist.total_tracks <= 1:
+            return
+        with output_lock:
+            paths = dict(output_paths)
+        written = write_playlist_m3u8(playlist, paths, target_dir)
+        if written is not None:
+            console.print(f"\n[bold white][ PLAYLIST ] Saved {written.name}[/bold white]")
 
     def prompt_filename_collision(path: Path, allow_replace: bool) -> str:
         console.print(f"Filename conflict: {path}", markup=False)
@@ -186,6 +216,7 @@ def execute_download(
                         collision_prompt=prompt_filename_collision,
                     )
                     mobile_ui.print_success(out_path.name)
+                    record_output(idx, out_path)
                     successful += 1
                 except Exception as e:
                     mobile_ui.print_error(str(e))
@@ -205,6 +236,7 @@ def execute_download(
                         collision_prompt=prompt_filename_collision,
                     )
                     mobile_ui.print_success(out_path.name)
+                    record_output(idx, out_path)
                     return True
                 except Exception as e:
                     mobile_ui.print_error(f"[{idx}/{playlist.total_tracks}] {track.title}: {e}")
@@ -215,6 +247,7 @@ def execute_download(
                 successful = sum(1 for r in results if r)
                 failed = len(results) - successful
 
+        write_playlist_file()
         mobile_ui.print_summary(successful, playlist.total_tracks, target_dir)
         return 0 if failed == 0 else 1
 
@@ -266,7 +299,7 @@ def execute_download(
                         progress.update(current_task, description=f"Tagging & Art: {track_label}", completed=100)
 
                 try:
-                    DownloadPipeline.process_track(
+                    out_path = DownloadPipeline.process_track(
                         track,
                         options,
                         folder_name=folder_name,
@@ -276,6 +309,7 @@ def execute_download(
                         collision_coordinator=collision_coordinator,
                         collision_prompt=prompt_filename_collision,
                     )
+                    record_output(idx, out_path)
                     successful += 1
                 except Exception as e:
                     console.print(f"\n[bold white][ ERROR ] Failed to download {track.title}: {e}[/bold white]")
@@ -303,7 +337,7 @@ def execute_download(
 
                 ok = False
                 try:
-                    DownloadPipeline.process_track(
+                    out_path = DownloadPipeline.process_track(
                         track,
                         options,
                         folder_name=folder_name,
@@ -313,6 +347,7 @@ def execute_download(
                         collision_coordinator=collision_coordinator,
                         collision_prompt=prompt_filename_collision,
                     )
+                    record_output(idx, out_path)
                     ok = True
                 except Exception as e:
                     console.print(f"\n[bold white][ ERROR ] Failed to download {track.title}: {e}[/bold white]")
@@ -328,6 +363,7 @@ def execute_download(
                 successful = sum(1 for r in results if r)
                 failed = len(results) - successful
 
+    write_playlist_file()
     if not is_batch:
         ui.display_completion_summary(successful, failed, playlist.total_tracks, target_dir)
 
