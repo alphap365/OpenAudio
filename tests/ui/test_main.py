@@ -71,3 +71,12 @@ def test_interactive_flag_opens_full_tui_in_termux(monkeypatch):
 
     assert exc.value.code == 0
     assert started == ["full-tui"]
+
+
+def test_parse_args_rejects_removed_beta_flag(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["openaudio", "--beta"])
+
+    with pytest.raises(SystemExit) as exc:
+        parse_args()
+
+    assert exc.value.code == 2

@@ -62,3 +62,42 @@ def test_tag_file_returns_false_when_mutagen_tags_raise(monkeypatch, tmp_path):
     )
 
     assert AudioTagger.tag_file(path, track, embed_cover=False) is False
+
+
+def test_fill_missing_metadata_preserves_existing_tags_and_artwork(monkeypatch, tmp_path):
+    path = tmp_path / "song.mp3"
+    path.write_bytes(b"audio")
+    tags = {
+        "title": ["Original title"],
+        "album": [],
+        "artist": [],
+        "picture": [b"existing artwork"],
+        "custom": ["keep"],
+    }
+
+    class FakeAudio:
+        def __init__(self):
+            self.tags = tags
+            self.saved = False
+
+        def save(self):
+            self.saved = True
+
+    audio = FakeAudio()
+    monkeypatch.setattr("openaudio.core.tagger.MutagenFile", lambda *_args, **_kwargs: audio)
+    track = TrackMetadata(
+        title="Enriched title",
+        artists=["Artist"],
+        album="Album",
+        release_year="2024",
+    )
+
+    changed = AudioTagger.fill_missing_metadata(path, track)
+
+    assert "title" not in changed
+    assert {"artist", "album", "albumartist", "date", "tracknumber"}.issubset(changed)
+    assert tags["title"] == ["Original title"]
+    assert tags["album"] == ["Album"]
+    assert tags["picture"] == [b"existing artwork"]
+    assert tags["custom"] == ["keep"]
+    assert audio.saved

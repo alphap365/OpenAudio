@@ -1,8 +1,10 @@
 from pathlib import Path
+from threading import Event
 
 import pytest
 
 from openaudio.core import downloader
+from openaudio.core.downloader import DownloadCancelled
 from openaudio.core.models import DownloadOptions, TrackMetadata
 
 
@@ -134,3 +136,17 @@ def test_download_uses_maximum_bitrate_for_best_alias(tmp_path, fake_youtube, tr
     assert (
         fake_youtube.captured_opts["postprocessors"][0]["preferredquality"] == "320"
     )
+
+
+def test_cancelled_download_stops_before_starting_ytdlp(tmp_path, fake_youtube, track):
+    cancel_event = Event()
+    cancel_event.set()
+    options = DownloadOptions(cancel_event=cancel_event)
+
+    with pytest.raises(DownloadCancelled, match="cancelled"):
+        downloader.AudioDownloader.download_audio(
+            track, tmp_path / "Song.mp3", options
+        )
+
+    assert fake_youtube.captured_opts is None
+    assert not (tmp_path / "Song.mp3").exists()

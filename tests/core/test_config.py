@@ -84,6 +84,25 @@ def test_load_config_rejects_unknown_search_source(config_file):
     assert config.load_config()["search_source"] == "auto"
 
 
+def test_load_config_normalizes_new_library_settings(config_file):
+    config_file.write_text(
+        json.dumps(
+            {
+                "auto_index_downloads": "false",
+                "auto_save_playlists": "yes",
+                "scan_library_on_start": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = config.load_config()
+
+    assert loaded["auto_index_downloads"] is False
+    assert loaded["auto_save_playlists"] is True
+    assert loaded["scan_library_on_start"] is False
+
+
 def test_save_config_returns_the_primary_config_path(config_file):
     saved_path = config.save_config({"format": "flac"})
 

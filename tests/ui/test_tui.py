@@ -1,4 +1,5 @@
 import asyncio
+from io import BytesIO
 import threading
 
 from PIL import Image as PILImage
@@ -20,6 +21,7 @@ from openaudio.ui.tui import (
     OpenAudioApp,
     SeekBar,
 )
+from openaudio.ui.tui import artwork, stream
 from textual.widgets import Button, DataTable, Input, Label, ProgressBar
 from textual.containers import VerticalScroll
 
@@ -40,6 +42,34 @@ def test_download_status_is_shown_by_dynamic_activity_indicator(monkeypatch):
             assert metrics.render().plain == ""
 
     asyncio.run(verify_status())
+
+
+def test_active_download_keeps_queue_controls_visible_and_hides_entry(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_active_layout():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)) as pilot:
+            app.run_download_worker = lambda *args, **kwargs: None
+            app.start_download_task("A track")
+            await pilot.pause()
+
+            pane = app.query_one("#pane-download")
+            monitor = app.query_one("#download-monitor")
+            entry = app.query_one("#download-entry")
+            controls = app.query_one("#download-controls")
+            assert monitor.display
+            assert entry.has_class("hidden")
+            assert controls.display
+            assert controls.region.bottom <= pane.region.bottom
+
+            app._on_download_error("test cleanup")
+            await pilot.pause()
+            assert not entry.has_class("hidden")
+            assert controls.has_class("hidden")
+
+    asyncio.run(verify_active_layout())
 
 
 def test_search_table_does_not_overflow_with_long_results(monkeypatch):
@@ -190,7 +220,13 @@ def test_top_tabs_fit_and_stay_centered_at_common_terminal_widths(monkeypatch):
                 bar = app.query_one(".top-tab-bar")
                 buttons = [
                     app.query_one(f"#tab-btn-{name}", Button)
-                    for name in ("download", "search", "stream", "settings")
+                    for name in (
+                        "download",
+                        "search",
+                        "stream",
+                        "library",
+                        "settings",
+                    )
                 ]
                 regions = [button.region for button in buttons]
 
@@ -206,8 +242,238 @@ def test_top_tabs_fit_and_stay_centered_at_common_terminal_widths(monkeypatch):
                     for left, right in zip(regions, regions[1:])
                 )
                 assert regions[0].x + regions[-1].right == width
+                assert len(app.query("#mini-player")) == 0
 
     asyncio.run(verify_layout())
+
+
+def test_search_combines_local_and_online_results(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+    online_track = TrackMetadata(
+        title="Online Song",
+        artists=["Online Artist"],
+        source_provider="ytmusic",
+    )
+    monkeypatch.setattr(
+        tui.DownloadPipeline,
+        "search_tracks",
+        lambda *args, **kwargs: PlaylistInfo(
+            title="Search Results", tracks=[online_track]
+        ),
+    )
+
+    async def verify_results_and_actions():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)) as pilot:
+            local_path = tmp_path / "night-drive.mp3"
+            local_path.write_bytes(b"audio")
+            local_track = TrackMetadata(
+                title="Night Drive", artists=["Local Artist"]
+            )
+            app._get_library().add_track(local_track, local_path)
+
+            app.action_switch_tab("search")
+            app.execute_live_search("Night")
+            await pilot.pause(0.5)
+
+            assert [result["source"] for result in app.search_results_cache] == [
+                "LOCAL",
+                "YTMUSIC",
+            ]
+            assert app.query_one("#search-data-table", DataTable).row_count == 2
+            assert app.query_one("#search-status", Label).render().plain == (
+                "2 RESULTS · 1 LOCAL"
+            )
+
+            table = app.query_one("#search-data-table", DataTable)
+            table.move_cursor(row=0)
+            app.download_selected_search_track()
+            assert app.query_one("#search-status", Label).render().plain == (
+                "TRACK IS ALREADY IN YOUR LIBRARY"
+            )
+
+            played = []
+            app.start_local_stream = lambda path, metadata: played.append(
+                (path, metadata)
+            )
+            app.stream_selected_search_track()
+
+            assert app.active_tab == "stream"
+            assert played == [(local_path, local_track)]
+
+    asyncio.run(verify_results_and_actions())
+
+
+def test_search_keeps_local_results_when_catalog_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+
+    def fail_search(*args, **kwargs):
+        raise RuntimeError("catalog unavailable")
+
+    monkeypatch.setattr(tui.DownloadPipeline, "search_tracks", fail_search)
+
+    async def verify_local_results_survive():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)) as pilot:
+            local_path = tmp_path / "local.mp3"
+            local_path.write_bytes(b"audio")
+            app._get_library().add_track(
+                TrackMetadata(title="Local Song", artists=["Local Artist"]),
+                local_path,
+            )
+
+            app.action_switch_tab("search")
+            app.execute_live_search("Local")
+            await pilot.pause(0.5)
+
+            assert len(app.search_results_cache) == 1
+            assert app.search_results_cache[0]["source"] == "LOCAL"
+            status = app.query_one("#search-status", Label)
+            assert status.render().plain == (
+                "1 LOCAL RESULTS · CATALOG UNAVAILABLE"
+            )
+            assert status.tooltip == "catalog unavailable"
+
+    asyncio.run(verify_local_results_survive())
+
+
+def test_library_tab_filters_favorites_and_plays_local_tracks(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+
+    async def verify_library_tab():
+        app = OpenAudioApp()
+        async with app.run_test(size=(120, 40)) as pilot:
+            local_path = tmp_path / "library-song.mp3"
+            local_path.write_bytes(b"audio")
+            metadata = TrackMetadata(
+                title="Library Song",
+                artists=["Library Artist"],
+            )
+            app._get_library().add_track(metadata, local_path)
+
+            app.action_switch_tab("library")
+            await pilot.pause()
+            table = app.query_one("#library-table", DataTable)
+            assert table.row_count == 1
+            assert app.query_one("#pane-library").display
+            assert app.query_one("#pane-library").max_scroll_y == 0
+            assert len(app.query("#mini-player")) == 0
+
+            table.move_cursor(row=0)
+            app.toggle_selected_library_favorite()
+            assert app._get_library().list_tracks()[0].favorite
+
+            await pilot.click("#btn-library-playlists")
+            assert app.query_one("#library-playlist-panel").display
+            app.query_one("#library-playlist-name", Input).value = "Road Trip"
+            app.create_library_playlist()
+            table.move_cursor(row=0)
+            app.add_selected_to_playlist()
+            playlist = app._get_library().list_playlists()[0]
+            assert playlist.name == "Road Trip"
+            assert playlist.track_count == 1
+            await pilot.click("#btn-library-playlists")
+            assert app.query_one("#library-playlist-panel").has_class("hidden")
+
+            played = []
+            app.start_local_stream = lambda path, track: played.append((path, track))
+            await pilot.click("#btn-library-play")
+            assert app.active_tab == "stream"
+            assert played == [(local_path, metadata)]
+
+    asyncio.run(verify_library_tab())
+
+
+def test_library_tab_fits_a_compact_terminal(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+
+    async def verify_compact_layout():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)) as pilot:
+            app.action_switch_tab("library")
+            await pilot.pause()
+
+            pane = app.query_one("#pane-library")
+            table = app.query_one("#library-table", DataTable)
+            assert pane.max_scroll_y == 0
+            assert table.max_scroll_x == 0
+            for widget_id in (
+                "library-search-input",
+                "btn-library-scan",
+                "btn-library-play",
+                "btn-library-playlists",
+            ):
+                widget = app.query_one(f"#{widget_id}")
+                assert widget.region.bottom <= pane.region.bottom
+            assert app.query_one("#library-playlist-panel").has_class("hidden")
+
+            await pilot.click("#btn-library-playlists")
+            await pilot.pause()
+            assert pane.max_scroll_y == 0
+            for widget_id in (
+                "library-playlist-name",
+                "btn-library-playlist-create",
+                "library-playlist-select",
+                "btn-library-playlist-add",
+            ):
+                assert app.query_one(f"#{widget_id}").region.bottom <= pane.region.bottom
+
+    asyncio.run(verify_compact_layout())
+
+
+def test_library_status_explains_empty_and_filtered_results(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+
+    async def verify_statuses():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)):
+            app.action_switch_tab("library")
+            status = app.query_one("#library-status", Label)
+            assert status.render().plain == "NO TRACKS INDEXED · SCAN TO ADD MUSIC"
+
+            track_path = tmp_path / "library-track.mp3"
+            track_path.write_bytes(b"audio")
+            app._get_library().add_track(
+                TrackMetadata(title="Local Track", artists=["Local Artist"]),
+                track_path,
+            )
+            search = app.query_one("#library-search-input", Input)
+            search.value = "missing"
+            app.refresh_library_table()
+            assert status.render().plain == "NO MATCHES · 1 TRACK"
+
+            search.value = "Local"
+            app.refresh_library_table()
+            assert status.render().plain == "1 MATCH · 1 TRACK"
+
+    asyncio.run(verify_statuses())
 
 
 def test_stream_tab_has_single_track_controls_and_seeking(monkeypatch):
@@ -391,7 +657,17 @@ def test_stream_seek_bar_supports_mouse_and_arrow_keys(monkeypatch):
                 vlc = type(
                     "FakeVLC",
                     (),
-                    {"State": type("State", (), {"Playing": object()})},
+                    {
+                        "State": type(
+                            "State",
+                            (),
+                            {
+                                "Playing": object(),
+                                "Ended": object(),
+                                "Error": object(),
+                            },
+                        )
+                    },
                 )
                 state = vlc.State.Playing
 
@@ -512,6 +788,86 @@ def test_stream_ready_shows_centered_artwork_and_metadata(monkeypatch):
             assert abs(center_x - 40) <= 2
 
     asyncio.run(verify_ready_state())
+
+
+def test_local_stream_uses_embedded_cover_at_high_resolution(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+    cover_buffer = BytesIO()
+    PILImage.new("RGB", (1200, 600), color="white").save(cover_buffer, format="PNG")
+    cover_bytes = cover_buffer.getvalue()
+
+    class FakePicture:
+        type = 3
+        data = cover_bytes
+
+    class FakeTags:
+        def getall(self, key):
+            return [FakePicture()] if key == "APIC" else []
+
+        def get(self, key, default=None):
+            return default
+
+    class FakeAudio:
+        tags = FakeTags()
+        pictures = []
+
+    monkeypatch.setattr(artwork, "MutagenFile", lambda path: FakeAudio())
+
+    def fail_fetch(url):
+        raise AssertionError("unexpected URL fetch")
+
+    monkeypatch.setattr(stream, "fetch_cover_bytes", fail_fetch)
+
+    async def verify_local_cover():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 50)) as pilot:
+            app.action_switch_tab("stream")
+
+            class FakeSession:
+                vlc = type(
+                    "FakeVLC",
+                    (),
+                    {
+                        "State": type(
+                            "State",
+                            (),
+                            {
+                                "Playing": object(),
+                                "Ended": object(),
+                                "Error": object(),
+                            },
+                        )
+                    },
+                )
+                state = vlc.State.Playing
+                current_time_ms = 0
+                duration_ms = 100_000
+
+                def close(self):
+                    pass
+
+            app.fetch_lyrics = False
+            track = TrackMetadata(
+                title="Local Song",
+                artists=["Local Artist"],
+                cover_url="https://example.test/cover.jpg",
+                source_provider="local",
+            )
+            path = tmp_path / "local-song.mp3"
+            app._on_stream_ready(FakeSession(), track, app._stream_generation, path)
+
+            art = app.query_one("#stream-art", AlbumArt)
+            for _ in range(30):
+                await pilot.pause(0.1)
+                if not art.has_class("hidden"):
+                    break
+
+            assert not art.has_class("hidden")
+            assert isinstance(art.image, PILImage.Image)
+            assert art.image.size == (600, 300)
+
+    asyncio.run(verify_local_cover())
 
 
 def test_clicking_a_lyric_line_seeks_to_its_timestamp(monkeypatch):
@@ -908,10 +1264,30 @@ def test_batch_progress_explains_done_active_and_queued_tracks(monkeypatch):
     async def verify_queue_counts():
         app = OpenAudioApp()
         async with app.run_test(size=(80, 40)):
-            app._update_batch_progress(2, 7, active_count=3)
+            app._update_progress_ui(
+                DownloadProgress(
+                    current_track_idx=3,
+                    total_tracks=7,
+                    track_title="Current Track",
+                    status=TrackStatus.DOWNLOADING,
+                    download_percent=42,
+                    speed_str="1.2 MiB/s",
+                ),
+                active_count=3,
+                completed=2,
+            )
 
+            assert app.query_one("#monitor-title", Label).render().plain == (
+                "MULTI-TRACK DOWNLOAD"
+            )
+            assert app.query_one("#track-info-label", Label).render().plain == (
+                "TRACK 3/7 · Current Track"
+            )
             assert app.query_one("#batch-label", Label).render().plain == (
-                "2 done - 3 active - 2 queued"
+                "3 ACTIVE · 2 QUEUED"
+            )
+            assert app.query_one("#monitor-counter", Label).render().plain == (
+                "2 / 7 DONE"
             )
 
     asyncio.run(verify_queue_counts())
