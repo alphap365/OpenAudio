@@ -11,6 +11,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - pipx support for the npm launcher setup process, used after uv and before
   pip so OpenAudio can be installed across a wider range of environments.
+- Local Stream playback now extracts embedded cover art from supported audio
+  files and displays it with the responsive high-resolution artwork renderer.
 
 ### Changed
 
@@ -20,9 +22,27 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Setup now detects outdated or broken existing OpenAudio installations and
   reinstalls them automatically; `--force` continues to reinstall regardless
   of the detected version.
+- Library playlist controls are now collapsed behind **PLAYLISTS** until
+  requested, keeping the track list clear while preserving create/add actions.
+  Empty libraries and searches without matches also show distinct guidance.
+- Active multi-track downloads now prioritize the progress monitor, keep
+  pause/cancel controls visible, and summarize completed, active, and queued
+  tracks without repeating the same counts.
 
 ### Fixed
 
+- Cover art, lyrics, and local-file metadata resolution: embedded
+  tags are now read correctly for every format (mutagen's EasyID3 is not a
+  `dict`, which silently dropped album/genre/year/ISRC/track number).
+  Local files resolve lyrics from sidecar `.lrc`/embedded USLT/SYLT tags
+  first, then via the hidden ISRC recording identifier (MusicBrainz →
+  canonical title/artist/duration → LRCLIB), with a title/artist/duration
+  MusicBrainz search fallback. Cover art falls through embedded →
+  sidecar → cover URL → Cover Art Archive (via ISRC/MusicBrainz) instead
+  of giving up on the first failure. The tagger now writes ISRC
+  (TSRC/vorbis `isrc`/MP4 custom atom) so downloaded files keep their
+  hidden recording identity, and local playback opens files via a proper
+  `file://` URI.
 - uv tool installation now retries once after removing a broken partial
   install, and setup falls back to pipx or pip if uv cannot complete the
   installation.

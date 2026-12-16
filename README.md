@@ -35,7 +35,7 @@
 
 > 🙏 **Notice:** OpenAudio is based on and is a copy of the [radiantfalcon/OpenTunes](https://github.com/radiantfalcon/OpenTunes) codebase, updated and maintained for use as OpenAudio.
 
-Open-source music aggregator for Spotify, YouTube, and YouTube Music. Search, download songs, albums, and playlists with embedded cover art and lyrics, or stream individual tracks with VLC/LibVLC. Available for Linux, Windows, macOS, and Android (Termux). 🐧🍎🪟📱
+Open-source music aggregator for Spotify, YouTube, YouTube Music, SoundCloud, and Bandcamp. Search, download songs, albums, and playlists with embedded cover art and lyrics, or stream individual tracks with VLC/LibVLC. Available for Linux, Windows, macOS, and Android (Termux). 🐧🍎🪟📱
 
 ---
 
@@ -59,21 +59,24 @@ Open-source music aggregator for Spotify, YouTube, and YouTube Music. Search, do
 
 ## ✨ Features
 
-- 🔎 **Live search & discover** — search as you type across Spotify and YouTube Music (`auto`, `spotify`, or `ytmusic` catalogs), then stream or download any result in one keystroke.
-- ⬇️ **Download anything** — single tracks, albums, and playlists from Spotify, YouTube, and YouTube Music, in MP3, FLAC, Opus, WAV, or M4A with embedded artwork and tags.
-- 🎵 **Stream in place** — play single tracks right in the terminal (VLC/LibVLC) with centered cover art, a clickable seek bar, arrow-key seeking, and clickable lyric lines.
+- 🔎 **Unified Search** — search your local library and Spotify/YouTube Music catalogs together; local matches are labeled, and online results can be streamed or downloaded directly.
+- ⬇️ **Download anything** — tracks, albums, and playlists from Spotify, YouTube, YouTube Music, SoundCloud, and Bandcamp in MP3, FLAC, Opus, WAV, or M4A with embedded artwork and tags.
+- 🎵 **Stream tab** — play local or online tracks with cover art, a clickable seek bar, and synced lyrics. Local tracks use embedded cover art when available.
+- 🎼 **Local music library** — scan and play local files, search tags, favorite tracks, create playlists, and add local or online tracks. Use **PLAYLISTS** to reveal the create/add controls. One `.openaudio-library.sqlite3` database in the output folder stores the library and playlists.
+- 🏷️ **Metadata repair** — look up missing tags online and fill only empty fields, preserving existing tags and artwork.
+- ⏯️ **Download controls** — run concurrent downloads, follow active/queued counts, pause/resume the queue, or cancel queued and active downloads.
 - 🎤 **Synced lyrics** — a previous/current/next preview plus an expandable full sheet that follows playback; export `.lrc` files, and transliterate non-Latin lyrics to Latin letters with **ROMANIZE**.
 - 🏷️ **Metadata enrichment** — Spotify fills blank album, year, cover art, artist, duration, and ISRC — never overwriting what your source provided (toggleable).
-- 📦 **Batch downloads** — feed a text file of links/queries, pick an output folder, control overwrites and concurrency.
+- 📦 **Batch downloads** — feed a UTF-8 text file of links/queries, pick an output folder, control overwrites and concurrency.
 - 📱 **Mobile mode** — a compact prompt-based interface for narrow terminals and Termux.
 - 🧭 **npm launcher** — `openaudio setup` verifies Python/FFmpeg and installs the app for you; `openaudio doctor` reports what's missing, with platform-specific fixes.
-- ⚙️ **Persistent settings** — format, bitrate, lyrics, catalog, and output path saved between runs, editable from the Settings tab.
+- ⚙️ **Persistent settings** — format, bitrate, lyrics, catalog, output path, library indexing, playlist saving, and startup scanning saved between runs.
 
 ---
 
 ## 🖼️ Screenshots
 
-The full-screen interface has four tabs. Expand a section to view its screenshot
+The full-screen interface has five tabs. Expand a section to view its screenshot
 and scroll through the gallery.
 
 <details>
@@ -83,13 +86,13 @@ and scroll through the gallery.
 </details>
 
 <details>
-<summary>🔎 Search &amp; Discover tab</summary>
+<summary>🔎 Search tab</summary>
 <br />
-<img src="docs/assets/Search.png" alt="OpenAudio Search and Discover tab" width="100%" />
+<img src="docs/assets/Search.png" alt="OpenAudio Search tab" width="100%" />
 </details>
 
 <details>
-<summary>🎵 Stream tab</summary>
+<summary>▶️ Stream tab</summary>
 <br />
 <img src="docs/assets/Stream.png" alt="OpenAudio Stream tab with playback controls and timeline" width="100%" />
 </details>
@@ -175,28 +178,38 @@ Key shortcuts inside the app:
 
 | Key | Action |
 |---|---|
-| `1` | ⬇️ Download tab |
-| `2` | 🔎 Live Search & Discover tab (searches live as you type) |
-| `3` | 🎵 Stream tab (single-track playback with cover art; click the timeline or a lyric line, or use arrow keys, to seek) |
-| `4` | ⚙️ Settings tab (formats, bitrates, lyrics, search catalog, output path) |
+| `1` | ⬇️ Download |
+| `2` | 🔎 Search |
+| `3` | ▶️ Stream |
+| `4` | 🎼 Library |
+| `5` | ⚙️ Settings |
 | `Ctrl + C` | 🚪 Quit |
 
-In **Search & Discover**, select a result and press **STREAM** to play it
-without re-entering the track. In the **Stream** tab, enter a query or track
-URL and press **PLAY**; use **PAUSE** and **STOP** as needed. Playback shows
-the track's cover art centered above its title, artist, and album details —
+In **Search**, local library matches appear alongside online results and are
+labeled **LOCAL**. Select a result and press **STREAM** or **DOWNLOAD**. In
+**Stream**, enter a query or supported track URL and press **PLAY**; use
+**PAUSE** and **STOP** as needed. Playback shows the track's cover art centered
+above its title, artist, and album details —
 rendered at full resolution on terminals with Sixel or Kitty/iTerm graphics
 support, and as half-cell blocks on other terminals. Click the timeline to
 seek, focus it and press the left/right arrow keys to seek in five-second
-steps, or click any line in the expanded lyric sheet to jump to that line.
-When **LYRICS** is enabled in Settings and synced lyrics are
-available, the Stream tab shows the previous, current, and next lines under the
-timeline; press **SHOW FULL LYRICS** to expand the full lyric sheet, which keeps
+steps, or click any line in the lyric sheet to jump to that line. When
+**LYRICS** is enabled in Settings and synced lyrics are available, Stream shows
+the previous, current, and next lines under the timeline; press
+**SHOW FULL LYRICS** to expand the full lyric sheet, which keeps
 the current line highlighted and in view as playback moves on. Non-Latin lyrics
 (Gurmukhi, Devanagari, Arabic, Persian, Urdu, Hebrew, Cyrillic, Greek, Korean,
 Japanese, Chinese, Thai, Tamil, Bengali, Telugu, and more) are shown in Latin
 letters by default so they render in any terminal font; turn **ROMANIZE** off in
 Settings to show the original script.
+
+In **Library**, use **SCAN** to index local music in the configured
+output directory. Select a track to play it offline, favorite it, use
+**PLAYLISTS** to reveal create/add controls, or use **FIX TAGS** to look up and
+fill missing tags. The database is kept in the output folder and never deletes
+audio files when
+library entries or playlists are changed. **Download** supports concurrent
+jobs with **PAUSE/RESUME** and **CANCEL** controls.
 
 ### ⌨️ Command Line Examples
 
@@ -236,7 +249,7 @@ Batch download from a text file:
 uv run openaudio --batch urls.txt
 ```
 
-*(urls.txt can have one Spotify link, YouTube link, or song query per line)*
+*(urls.txt can have one Spotify, YouTube, SoundCloud, or Bandcamp link, or song query per line)*
 
 Save synced lyrics as a separate `.lrc` file:
 
@@ -339,7 +352,7 @@ Example `config.json`:
 
 `search_source` controls where typed searches look for songs: `auto`, `spotify`, or `ytmusic`. Pasted links always use their own service, and audio always comes from YouTube. With `fill_missing_metadata` enabled, Spotify fills blank album, release year, cover art and, when available, ISRC.
 
-You can also change these settings interactively through the Settings tab (`[4]`)
+You can also change these settings interactively through the Settings tab (`[5]`)
 in the desktop app. The mobile Settings menu covers the basic format, output,
 lyrics, and concurrency options.
 
@@ -418,7 +431,7 @@ graphics-capable terminal or just squint aesthetically. 🫣
 <summary>🎤 Lyrics aren't showing (or aren't synced) — what gives?</summary>
 
 Make sure **LYRICS** is enabled in Settings (`fetch_lyrics` in config). If a
-track only has unsynced lyrics, the Stream tab shows a notice instead of an
+track only has unsynced lyrics, Stream shows a notice instead of an
 empty sheet. Use `--lrc` to also save synced lyrics as a `.lrc` file next to
 the audio, and `--no-lyrics` to skip lyrics entirely. Non-Latin scripts are
 romanized by default so they render in any terminal font — turn **ROMANIZE**
@@ -429,7 +442,7 @@ off to see the original script.
 <details>
 <summary>🎧 Can I stream playlists or albums?</summary>
 
-Not yet — streaming is single-track only, in both the Stream tab and
+Not yet — streaming is single-track only, in the Stream tab and
 `--stream`. Playlists and albums download just fine (paste the URL in the
 Download tab or pass it on the command line).
 
