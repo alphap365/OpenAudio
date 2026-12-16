@@ -4,7 +4,7 @@ import threading
 from typing import Callable, Dict, List, Optional
 import yt_dlp
 
-from openaudio.core.downloader import AudioDownloader
+from openaudio.core.downloader import AudioDownloader, DownloadCancelled
 from openaudio.core.enrichment import MetadataEnricher
 from openaudio.core.lyrics import LyricsFetcher
 from openaudio.core.matcher import AudioMatcher
@@ -16,6 +16,7 @@ from openaudio.core.models import (
     TrackStatus,
 )
 from openaudio.core.sequencer import FilenameCollisionCoordinator, Sequencer
+from openaudio.core.sources import ExternalSourceResolver
 from openaudio.core.spotify import SpotifyExtractor
 from openaudio.core.tagger import AudioTagger
 from openaudio.core.youtube import YouTubeExtractor
@@ -44,6 +45,9 @@ class DownloadPipeline:
 
         if YouTubeExtractor.is_youtube_url(query):
             return YouTubeExtractor.get_metadata(query)
+
+        if ExternalSourceResolver.provider_for_url(query):
+            return ExternalSourceResolver.resolve(query)
 
         return cls._resolve_search_query(query, search_source=search_source)
 
@@ -234,6 +238,8 @@ class DownloadPipeline:
         collision_coordinator: Optional[FilenameCollisionCoordinator] = None,
         collision_prompt: Optional[Callable[[Path, bool], str]] = None,
     ) -> Path:
+        if options.cancel_event is not None and options.cancel_event.is_set():
+            raise DownloadCancelled("Download cancelled by user")
         # A pending row chosen from a multi-result search is downloaded on its
         # own, so its album position from the result list must not leak into the
         # file tags as e.g. "3/10".
@@ -341,7 +347,10 @@ class DownloadPipeline:
             if progress_callback:
                 progress_callback(p)
 
-        candidates = AudioMatcher.get_ranked_candidates(track)
+        if track.source_provider in ("bandcamp", "soundcloud") and track.source_url:
+            candidates = [(track.source_url, 100.0)]
+        else:
+            candidates = AudioMatcher.get_ranked_candidates(track)
         if not candidates:
             raise RuntimeError(f"No audio candidates found on YouTube for '{track.artist_str} - {track.title}'")
 
@@ -364,6 +373,8 @@ class DownloadPipeline:
         download_succeeded = False
         last_error = None
         for candidate_url, score in candidates[:5]:
+            if options.cancel_event is not None and options.cancel_event.is_set():
+                raise DownloadCancelled("Download cancelled by user")
             try:
                 AudioDownloader.download_audio(
                     track,
@@ -379,6 +390,10 @@ class DownloadPipeline:
                     track.youtube_id = YouTubeExtractor.parse_video_id(candidate_url)
                     download_succeeded = True
                     break
+            except DownloadCancelled:
+                if not preexisting_dest and dest_path.exists():
+                    dest_path.unlink(missing_ok=True)
+                raise
             except Exception as e:
                 last_error = e
                 if not preexisting_dest and dest_path.exists():

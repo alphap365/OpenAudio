@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+import logging
 from pathlib import Path
 import threading
-from time import monotonic
+from time import monotonic, sleep
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional
 
 from textual import work
 from textual.containers import Vertical
-from textual.widgets import Label, ProgressBar
+from textual.widgets import Button, Label, ProgressBar
 
+from openaudio.core.downloader import DownloadCancelled
 from openaudio.core.models import DownloadProgress, PlaylistInfo, TrackStatus
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.core.sequencer import FilenameCollisionCoordinator
@@ -20,6 +23,8 @@ from .widgets import ActionDialog, FilenameConflictScreen
 
 if TYPE_CHECKING:
     from .app import OpenAudioApp
+
+logger = logging.getLogger(__name__)
 
 
 class DownloadTabMixin:
@@ -30,6 +35,13 @@ class DownloadTabMixin:
             return
 
         self.is_downloading = True
+        self.download_cancel_event = threading.Event()
+        self.download_pause_event = threading.Event()
+        self.query_one("#btn-pause-download", Button).disabled = False
+        self.query_one("#btn-pause-download", Button).label = "PAUSE"
+        self.query_one("#btn-cancel-download", Button).disabled = False
+        self.query_one("#download-entry").add_class("hidden")
+        self.query_one("#download-controls").remove_class("hidden")
 
         monitor = self.query_one("#download-monitor", Vertical)
         monitor.remove_class("hidden")
@@ -56,6 +68,40 @@ class DownloadTabMixin:
 
         self.run_download_worker(query_or_url, playlist_info)
 
+    def toggle_download_pause(self: "OpenAudioApp") -> None:
+        pause_event = self.download_pause_event
+        if not self.is_downloading or pause_event is None:
+            return
+        button = self.query_one("#btn-pause-download", Button)
+        if pause_event.is_set():
+            pause_event.clear()
+            button.label = "PAUSE"
+            self._set_activity("RESUMING")
+        else:
+            pause_event.set()
+            button.label = "RESUME"
+            self._set_activity("PAUSED")
+
+    def cancel_download_task(self: "OpenAudioApp") -> None:
+        cancel_event = self.download_cancel_event
+        if not self.is_downloading or cancel_event is None:
+            return
+        cancel_event.set()
+        if self.download_pause_event is not None:
+            self.download_pause_event.clear()
+        self.query_one("#btn-cancel-download", Button).disabled = True
+        self.query_one("#btn-pause-download", Button).disabled = True
+        self._set_activity("CANCELLING")
+
+    def _set_download_controls_idle(self: "OpenAudioApp") -> None:
+        self.query_one("#btn-pause-download", Button).disabled = True
+        self.query_one("#btn-pause-download", Button).label = "PAUSE"
+        self.query_one("#btn-cancel-download", Button).disabled = True
+        self.query_one("#download-controls").add_class("hidden")
+        self.query_one("#download-entry").remove_class("hidden")
+        self.download_cancel_event = None
+        self.download_pause_event = None
+
     def push_dialog_from_thread(
         self: "OpenAudioApp",
         dialog: ActionDialog,
@@ -67,7 +113,11 @@ class DownloadTabMixin:
     def run_download_worker(
         self: "OpenAudioApp", query_or_url: str, playlist_info: Optional[PlaylistInfo] = None
     ) -> None:
-        opts = self.download_options
+        opts = replace(
+            self.download_options,
+            cancel_event=self.download_cancel_event,
+            pause_event=self.download_pause_event,
+        )
         collision_coordinator = FilenameCollisionCoordinator()
 
         def prompt_filename_collision(path: Path, allow_replace: bool) -> str:
@@ -101,11 +151,29 @@ class DownloadTabMixin:
                 raise RuntimeError("No playable tracks were found for that link or search.")
 
             self.app.call_from_thread(self._on_metadata_resolved, playlist_info)
+            if self.auto_save_playlists and playlist_info.source_type in {
+                "spotify_playlist",
+                "spotify_album",
+                "spotify_artist",
+                "youtube_playlist",
+                "bandcamp_playlist",
+                "soundcloud_playlist",
+            }:
+                try:
+                    self._get_library().save_online_playlist(playlist_info)
+                except Exception as exc:
+                    logger.exception("Could not save online playlist metadata")
+                    self.app.call_from_thread(
+                        self._set_library_status,
+                        f"PLAYLIST INDEX ERROR: {exc}",
+                        error=True,
+                    )
 
             concurrency = max(1, min(5, getattr(opts, "concurrent_downloads", 3)))
 
             success_count = 0
             skipped_count = 0
+            cancelled_count = 0
             failed_count = 0
             completed_count = 0
             active_tracks: Dict[int, DownloadProgress] = {}
@@ -128,6 +196,7 @@ class DownloadTabMixin:
                             not in (
                                 TrackStatus.COMPLETED,
                                 TrackStatus.SKIPPED,
+                                TrackStatus.CANCELLED,
                                 TrackStatus.FAILED,
                             )
                         ]
@@ -151,7 +220,8 @@ class DownloadTabMixin:
                 return cb
 
             def download_one(item: tuple) -> bool:
-                nonlocal success_count, skipped_count, failed_count, completed_count
+                nonlocal success_count, skipped_count, cancelled_count
+                nonlocal failed_count, completed_count
                 idx, track = item
                 outcome = TrackStatus.FAILED
                 last_status: Optional[TrackStatus] = None
@@ -166,7 +236,15 @@ class DownloadTabMixin:
                     update_progress(progress)
 
                 try:
-                    DownloadPipeline.process_track(
+                    while (
+                        opts.pause_event is not None
+                        and opts.pause_event.is_set()
+                        and not (opts.cancel_event and opts.cancel_event.is_set())
+                    ):
+                        sleep(0.1)
+                    if opts.cancel_event is not None and opts.cancel_event.is_set():
+                        raise DownloadCancelled("Download cancelled by user")
+                    output_path = DownloadPipeline.process_track(
                         track,
                         opts,
                         folder_name=folder_name,
@@ -176,6 +254,28 @@ class DownloadTabMixin:
                         collision_coordinator=collision_coordinator,
                         collision_prompt=prompt_filename_collision,
                     )
+                    if self.auto_index_downloads:
+                        try:
+                            self._get_library().add_track(track, output_path)
+                        except DownloadCancelled as exc:
+                            outcome = TrackStatus.CANCELLED
+                            failure_message = str(exc)
+                            update_progress(
+                                DownloadProgress(
+                                    current_track_idx=idx,
+                                    total_tracks=total_tracks,
+                                    track_title=track.title,
+                                    status=TrackStatus.CANCELLED,
+                                    error_message=failure_message,
+                                )
+                            )
+                        except Exception as exc:
+                            logger.exception("Downloaded track could not be indexed")
+                            self.app.call_from_thread(
+                                self._set_library_status,
+                                f"DOWNLOAD SAVED; LIBRARY INDEX FAILED: {exc}",
+                                error=True,
+                            )
                     if last_status in (TrackStatus.SKIPPED, TrackStatus.FAILED):
                         outcome = last_status
                     else:
@@ -198,6 +298,8 @@ class DownloadTabMixin:
                             success_count += 1
                         elif outcome == TrackStatus.SKIPPED:
                             skipped_count += 1
+                        elif outcome == TrackStatus.CANCELLED:
+                            cancelled_count += 1
                         else:
                             failed_count += 1
                             failures.append(
@@ -230,6 +332,7 @@ class DownloadTabMixin:
                 skipped_count,
                 failed_count,
                 failures,
+                cancelled_count,
             )
 
         except Exception as e:
@@ -241,10 +344,14 @@ class DownloadTabMixin:
         title_lbl = self.query_one("#monitor-title", Label)
         info_lbl = self.query_one("#track-info-label", Label)
         self._set_activity("MATCHING & DOWNLOADING")
-        title_lbl.update(f"FOUND {len(playlist.tracks)} TRACK(S)")
+        title_lbl.update(
+            "MULTI-TRACK DOWNLOAD"
+            if len(playlist.tracks) > 1
+            else "SINGLE-TRACK DOWNLOAD"
+        )
         info_lbl.update(f"{playlist.title} - {playlist.author}")
         self.query_one("#monitor-counter", Label).update(
-            f"0 / {len(playlist.tracks)}"
+            f"0 / {len(playlist.tracks)} DONE"
         )
         self._update_batch_progress(0, len(playlist.tracks))
 
@@ -258,21 +365,22 @@ class DownloadTabMixin:
         if active_count > 1 and prog.status in (
             TrackStatus.COMPLETED,
             TrackStatus.SKIPPED,
+            TrackStatus.CANCELLED,
             TrackStatus.FAILED,
         ):
             status_str = "DOWNLOADING"
         self._set_activity(status_str)
 
-        if active_count > 1:
-            title_lbl.update(
-                f"MULTI-DOWNLOAD [{completed}/{prog.total_tracks} DONE | {active_count} ACTIVE]"
-            )
-        elif prog.current_track_idx > 0 and prog.total_tracks > 0:
-            title_lbl.update(f"TRACK [{prog.current_track_idx}/{prog.total_tracks}]")
+        title_lbl.update(
+            "MULTI-TRACK DOWNLOAD"
+            if prog.total_tracks > 1
+            else "SINGLE-TRACK DOWNLOAD"
+        )
 
         if prog.track_title:
             info_lbl.update(
-                f"[{prog.current_track_idx}/{prog.total_tracks}] {prog.track_title}"
+                f"TRACK {prog.current_track_idx}/{prog.total_tracks} · "
+                f"{prog.track_title}"
             )
 
         track_percent = max(0.0, min(100.0, prog.download_percent))
@@ -281,17 +389,9 @@ class DownloadTabMixin:
         self.query_one("#track-eta", Label).update(
             f"ETA {prog.eta_str}" if prog.eta_str else ""
         )
-        self.query_one("#monitor-counter", Label).update(
-            f"{completed} / {prog.total_tracks}"
-        )
-        queued_count = max(0, prog.total_tracks - completed - active_count)
-        self.query_one("#batch-label", Label).update(
-            f"{completed} done - {active_count} active - {queued_count} queued"
-        )
+        self._update_batch_progress(completed, prog.total_tracks, active_count)
 
         metrics = []
-        if active_count > 1:
-            metrics.append(f"{active_count} active")
         if prog.speed_str:
             metrics.append(prog.speed_str)
         if prog.eta_str:
@@ -308,9 +408,12 @@ class DownloadTabMixin:
             pct = current / total * 100.0
             b_prog.update(progress=pct)
             self.query_one("#batch-percent", Label).update(f"{pct:.0f}%")
+            self.query_one("#monitor-counter", Label).update(
+                f"{current} / {total} DONE"
+            )
             queued_count = max(0, total - current - active_count)
             self.query_one("#batch-label", Label).update(
-                f"{current} done - {active_count} active - {queued_count} queued"
+                f"{active_count} ACTIVE · {queued_count} QUEUED"
             )
 
     def _on_download_complete(
@@ -321,6 +424,7 @@ class DownloadTabMixin:
         skipped: int = 0,
         failed: Optional[int] = None,
         failures: Optional[List[str]] = None,
+        cancelled: int = 0,
     ) -> None:
         title_lbl = self.query_one("#monitor-title", Label)
         info_lbl = self.query_one("#track-info-label", Label)
@@ -337,6 +441,13 @@ class DownloadTabMixin:
             info_lbl.update(
                 f"Saved: {success} / {total} tracks "
                 f"({skipped} skipped, {failed} failed)"
+            )
+        elif cancelled:
+            self._set_activity("CANCELLED")
+            title_lbl.update("DOWNLOAD CANCELLED")
+            info_lbl.update(
+                f"Saved: {success} / {total} tracks "
+                f"({skipped} skipped, {cancelled} cancelled)"
             )
         elif skipped:
             self._set_activity("COMPLETE")
@@ -356,9 +467,13 @@ class DownloadTabMixin:
             metrics_lbl.tooltip = tooltip
         else:
             metrics_lbl.tooltip = None
-        self.query_one("#batch-label", Label).update(
-            f"{success} saved - {skipped} skipped - {failed} failed"
-        )
+        summary = f"{success} saved - {skipped} skipped"
+        if cancelled:
+            summary += f" - {cancelled} cancelled"
+        summary += f" - {failed} failed"
+        self.query_one("#batch-label", Label).update(summary)
+        self._set_download_controls_idle()
+        self.refresh_library_table()
 
     def _on_download_error(self: "OpenAudioApp", err_msg: str) -> None:
         title_lbl = self.query_one("#monitor-title", Label)
@@ -368,4 +483,5 @@ class DownloadTabMixin:
         title_lbl.update("ERROR")
         info_lbl.update(f"{err_msg}")
         metrics_lbl.update("")
+        self._set_download_controls_idle()
 

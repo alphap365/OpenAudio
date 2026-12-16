@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, List
 from textual import work
 from textual.widgets import DataTable, Input, Label
 
+from openaudio.core.library import LibraryItem
 from openaudio.core.models import PlaylistInfo
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.utils.formatting import format_duration
@@ -18,14 +19,12 @@ if TYPE_CHECKING:
 
 class SearchTabMixin:
     def _set_search_status(self: "OpenAudioApp", message: str, tone: str = "idle") -> None:
-        try:
-            label = self.query_one("#search-status", Label)
-        except Exception:
-            return
+        label = self.query_one("#search-status", Label)
         for candidate in ("idle", "busy", "ok", "error"):
             label.remove_class(f"search-status-{candidate}")
         label.add_class(f"search-status-{tone}")
         label.update(message)
+        label.tooltip = None
 
     async def _debounced_search(self: "OpenAudioApp", query: str) -> None:
         try:
@@ -36,10 +35,22 @@ class SearchTabMixin:
 
     @work(thread=True)
     def execute_live_search(self: "OpenAudioApp", query: str) -> None:
+        local_results = []
+        local_error = None
         try:
             self.app.call_from_thread(
-                self._set_search_status, "SEARCHING CATALOG...", "busy"
+                self._set_search_status,
+                "SEARCHING LOCAL LIBRARY AND CATALOG...",
+                "busy",
             )
+            for item in self._get_library().list_tracks(query, limit=10):
+                if item.path is None or not item.path.is_file():
+                    continue
+                local_results.append(self._local_search_result(item))
+        except Exception as exc:
+            local_error = str(exc)
+
+        try:
             playlist = DownloadPipeline.search_tracks(
                 query,
                 search_source=self.active_search_source,
@@ -62,11 +73,58 @@ class SearchTabMixin:
                     "id": track.youtube_id or track.source_id,
                     "track": track,
                     "source": track.source_provider.upper(),
+                    "is_local": False,
                 })
 
-            self.app.call_from_thread(self._update_search_table, results)
+            results = local_results + results
+            if local_error:
+                status = (
+                    f"{len(results) - len(local_results)} ONLINE RESULTS · "
+                    "LOCAL LIBRARY UNAVAILABLE"
+                )
+                self.app.call_from_thread(
+                    self._update_search_table,
+                    results,
+                    status,
+                    "error",
+                    local_error,
+                )
+            else:
+                self.app.call_from_thread(self._update_search_table, results)
         except Exception as exc:
-            self.app.call_from_thread(self._on_search_error, str(exc))
+            if local_results:
+                self.app.call_from_thread(
+                    self._update_search_table,
+                    local_results,
+                    f"{len(local_results)} LOCAL RESULTS · CATALOG UNAVAILABLE",
+                    "error",
+                    str(exc),
+                )
+            else:
+                message = str(exc)
+                if local_error:
+                    message = f"LOCAL LIBRARY FAILED: {local_error}; {message}"
+                self.app.call_from_thread(self._on_search_error, message)
+
+    @staticmethod
+    def _local_search_result(item: LibraryItem) -> dict:
+        metadata = item.metadata
+        return {
+            "index": 0,
+            "title": metadata.title,
+            "artist": metadata.artist_str,
+            "duration": (
+                format_duration(metadata.duration_seconds)
+                if metadata.duration_seconds
+                else "--:--"
+            ),
+            "url": metadata.source_url,
+            "id": str(item.id),
+            "track": metadata,
+            "source": "LOCAL",
+            "is_local": True,
+            "library_item": item,
+        }
 
     def _on_search_error(self: "OpenAudioApp", message: str) -> None:
         table = self.query_one("#search-data-table", DataTable)
@@ -74,13 +132,29 @@ class SearchTabMixin:
         self.search_results_cache = []
         self._set_search_status(f"SEARCH FAILED: {message}", "error")
 
-    def _update_search_table(self: "OpenAudioApp", results: List[dict]) -> None:
+    def _update_search_table(
+        self: "OpenAudioApp",
+        results: List[dict],
+        status_message: str | None = None,
+        tone: str | None = None,
+        tooltip: str | None = None,
+    ) -> None:
         table = self.query_one("#search-data-table", DataTable)
         table.clear()
         self.search_results_cache = results
 
-        if results:
-            self._set_search_status(f"{len(results)} RESULTS", "ok")
+        for index, result in enumerate(results, 1):
+            result["index"] = index
+
+        if status_message is not None:
+            self._set_search_status(status_message, tone or "ok")
+            self.query_one("#search-status", Label).tooltip = tooltip
+        elif results:
+            local_count = sum(bool(result.get("is_local")) for result in results)
+            status = f"{len(results)} RESULTS"
+            if local_count:
+                status += f" · {local_count} LOCAL"
+            self._set_search_status(status, "ok")
         else:
             self._set_search_status("NO RESULTS FOUND", "error")
 
@@ -95,6 +169,8 @@ class SearchTabMixin:
             )
 
     def on_data_table_row_selected(self: "OpenAudioApp", event: DataTable.RowSelected) -> None:
+        if event.data_table.id != "search-data-table":
+            return
         self._set_search_status("SELECTED - USE AN ACTION BUTTON", "idle")
 
     def stream_selected_search_track(self: "OpenAudioApp") -> None:
@@ -110,6 +186,11 @@ class SearchTabMixin:
             return
 
         track_data = self.search_results_cache[cursor_row]
+        library_item = track_data.get("library_item")
+        if library_item is not None:
+            self._play_library_item(library_item)
+            return
+
         track = track_data.get("track")
         url = track_data.get("url")
         self.action_switch_tab("stream")
@@ -131,6 +212,10 @@ class SearchTabMixin:
         cursor_row = table.cursor_row
         if cursor_row is not None and cursor_row < len(self.search_results_cache):
             track_data = self.search_results_cache[cursor_row]
+            if track_data.get("is_local"):
+                self._set_search_status("TRACK IS ALREADY IN YOUR LIBRARY", "ok")
+                return
+
             track = track_data.get("track")
             url = track_data.get("url")
 

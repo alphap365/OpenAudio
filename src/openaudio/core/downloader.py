@@ -7,6 +7,11 @@ import yt_dlp
 
 from openaudio.core.models import DownloadOptions, DownloadProgress, TrackMetadata, TrackStatus
 
+
+class DownloadCancelled(RuntimeError):
+    """Raised when a user cancels an active download."""
+
+
 class AudioDownloader:
 
     CLIENT_PROFILES = [
@@ -86,6 +91,7 @@ class AudioDownloader:
             retries = 3
 
         def yt_hook(d: dict):
+            wait_for_resume()
             if not progress_callback:
                 return
 
@@ -122,8 +128,17 @@ class AudioDownloader:
 
         last_err = None
 
+        def wait_for_resume() -> None:
+            while options.pause_event is not None and options.pause_event.is_set():
+                if options.cancel_event is not None and options.cancel_event.is_set():
+                    raise DownloadCancelled("Download cancelled by user")
+                time.sleep(0.1)
+            if options.cancel_event is not None and options.cancel_event.is_set():
+                raise DownloadCancelled("Download cancelled by user")
+
         try:
             for profile_idx, client_profile in enumerate(cls.CLIENT_PROFILES, 1):
+                wait_for_resume()
 
                 cls._reset_temp_dir(temp_dir)
 
@@ -177,6 +192,8 @@ class AudioDownloader:
                     shutil.move(str(generated_file), str(dest_path))
                     return dest_path
 
+                except DownloadCancelled:
+                    raise
                 except Exception as e:
                     last_err = e
                     # Only failed attempts back off; successful downloads return

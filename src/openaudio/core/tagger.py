@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 import requests
+from mutagen import File as MutagenFile
 
 from mutagen.flac import FLAC, Picture
 from mutagen.id3 import (
@@ -18,6 +19,7 @@ from mutagen.id3 import (
     TPE2,
     TPOS,
     TRCK,
+    TSRC,
     USLT,
 )
 from mutagen.mp4 import MP4, MP4Cover
@@ -32,6 +34,52 @@ logger = logging.getLogger(__name__)
 class AudioTagger:
 
     USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+
+    @classmethod
+    def fill_missing_metadata(
+        cls, file_path: Path, track: TrackMetadata
+    ) -> list[str]:
+        """Fill empty standard tags without replacing existing tags or artwork."""
+        try:
+            audio = MutagenFile(file_path, easy=True)
+        except Exception as exc:
+            raise RuntimeError(f"Could not read tags from {file_path}: {exc}") from exc
+        if audio is None:
+            raise RuntimeError(f"Unsupported audio file: {file_path}")
+        if audio.tags is None:
+            audio.add_tags()
+        tags = audio.tags
+        if tags is None:
+            raise RuntimeError(f"Could not create tags for {file_path}")
+
+        candidates = {
+            "title": [track.title],
+            "artist": track.artists or [track.primary_artist],
+            "album": [track.album],
+            "albumartist": [track.album_artist or track.primary_artist],
+            "date": [track.release_year] if track.release_year else [],
+            "isrc": [track.isrc] if track.isrc else [],
+            "genre": [track.genre] if track.genre else [],
+            "tracknumber": [
+                f"{track.track_number}/{track.total_tracks}"
+                if track.total_tracks > 1
+                else str(track.track_number)
+            ],
+            "discnumber": [str(track.disc_number)] if track.disc_number > 1 else [],
+        }
+        changed: list[str] = []
+        for key, values in candidates.items():
+            if not values:
+                continue
+            current = tags.get(key)
+            if current and any(str(value).strip() for value in current):
+                continue
+            tags[key] = [str(value) for value in values if value is not None]
+            changed.append(key)
+
+        if changed:
+            audio.save()
+        return changed
 
     @classmethod
     def tag_file(
@@ -166,6 +214,11 @@ class AudioTagger:
         if track.genre:
             tags.setall("TCON", [TCON(encoding=1, text=track.genre)])
 
+        # Hidden recording identifier: preserves the exact online identity
+        # of the recording for later cover/lyrics resolution.
+        if track.isrc:
+            tags.setall("TSRC", [TSRC(encoding=1, text=str(track.isrc))])
+
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
             tags.setall("USLT", [USLT(encoding=1, lang="eng", desc="", text=song_lyrics)])
@@ -195,6 +248,10 @@ class AudioTagger:
             audio["genre"] = [track.genre]
         else:
             audio.pop("genre", None)
+        if track.isrc:
+            audio["isrc"] = [str(track.isrc)]
+        else:
+            audio.pop("isrc", None)
 
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
@@ -235,6 +292,10 @@ class AudioTagger:
             audio["genre"] = [track.genre]
         else:
             audio.pop("genre", None)
+        if track.isrc:
+            audio["isrc"] = [str(track.isrc)]
+        else:
+            audio.pop("isrc", None)
 
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
@@ -275,6 +336,10 @@ class AudioTagger:
             audio["genre"] = [track.genre]
         else:
             audio.pop("genre", None)
+        if track.isrc:
+            audio["isrc"] = [str(track.isrc)]
+        else:
+            audio.pop("isrc", None)
 
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
@@ -314,6 +379,11 @@ class AudioTagger:
             audio["\xa9gen"] = [track.genre]
         else:
             audio.pop("\xa9gen", None)
+        isrc_key = "----:com.apple.iTunes:ISRC"
+        if track.isrc:
+            audio[isrc_key] = [str(track.isrc)]
+        else:
+            audio.pop(isrc_key, None)
 
         song_lyrics = lyrics or track.lyrics
         if song_lyrics:
@@ -358,6 +428,10 @@ class AudioTagger:
             tags.setall("TCON", [TCON(encoding=1, text=track.genre)])
         else:
             tags.delall("TCON")
+        if track.isrc:
+            tags.setall("TSRC", [TSRC(encoding=1, text=str(track.isrc))])
+        else:
+            tags.delall("TSRC")
         if track.disc_number:
             tags.setall("TPOS", [TPOS(encoding=1, text=str(track.disc_number))])
         else:

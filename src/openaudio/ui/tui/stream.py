@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from bisect import bisect_right
+from pathlib import Path
 
 from PIL import Image as PILImage
 from rich.text import Text
@@ -19,11 +21,19 @@ from openaudio.core.romanize import romanize_text
 from openaudio.core.streaming import AudioStreamer, VLCStreamSession
 from openaudio.utils.formatting import format_duration
 
-from .artwork import decode_cover, fetch_cover_bytes, placeholder_cover
+from .artwork import (
+    CoverArtError,
+    decode_cover,
+    extract_embedded_cover,
+    fetch_cover_bytes,
+    placeholder_cover,
+)
 from .widgets import AlbumArt, LyricLine, SeekBar
 
 if TYPE_CHECKING:
     from .app import OpenAudioApp
+
+logger = logging.getLogger(__name__)
 
 
 class StreamTabMixin:
@@ -58,6 +68,51 @@ class StreamTabMixin:
         self.query_one("#btn-stream-stop", Button).disabled = False
         self.query_one("#stream-seek-bar", SeekBar).disabled = True
         self.run_stream_worker(query, generation, track)
+
+    def start_local_stream(
+        self: "OpenAudioApp", path: Path, track: TrackMetadata
+    ) -> None:
+        if self.is_stream_loading:
+            self._set_stream_status("A track is already being prepared", "busy")
+            return
+        if not path.is_file():
+            self._set_stream_status(f"Local audio file not found: {path}", "error")
+            return
+        if self.stream_session is not None:
+            self.stop_stream(update_ui=False)
+        self._reset_stream_lyrics()
+        self._reset_stream_artwork()
+        self._stream_generation += 1
+        generation = self._stream_generation
+        self.is_stream_loading = True
+        self.query_one("#stream-track-input", Input).value = str(path)
+        self._set_stream_status("OPENING LOCAL TRACK...", "busy")
+        self.query_one("#btn-stream-play", Button).disabled = True
+        self.query_one("#btn-stream-pause", Button).disabled = True
+        self.query_one("#btn-stream-stop", Button).disabled = False
+        self.query_one("#stream-seek-bar", SeekBar).disabled = True
+        self.run_local_stream_worker(path, track, generation)
+
+    @work(thread=True)
+    def run_local_stream_worker(
+        self: "OpenAudioApp", path: Path, track: TrackMetadata, generation: int
+    ) -> None:
+        session: Optional[VLCStreamSession] = None
+        try:
+            session = AudioStreamer.open_local_session(path)
+            session.play()
+            session.wait_until_playing()
+            if generation != self._stream_generation:
+                session.close()
+                return
+            self.app.call_from_thread(
+                self._on_stream_ready, session, track, generation, path
+            )
+            session = None
+        except Exception as exc:
+            if session is not None:
+                session.close()
+            self.app.call_from_thread(self._on_stream_error, str(exc), generation)
 
     @work(thread=True)
     def run_stream_worker(
@@ -97,7 +152,11 @@ class StreamTabMixin:
             )
 
     def _on_stream_ready(
-        self: "OpenAudioApp", session: VLCStreamSession, track: TrackMetadata, generation: int
+        self: "OpenAudioApp",
+        session: VLCStreamSession,
+        track: TrackMetadata,
+        generation: int,
+        path: Path | None = None,
     ) -> None:
         if generation != self._stream_generation:
             session.close()
@@ -105,6 +164,7 @@ class StreamTabMixin:
 
         self.stream_session = session
         self.is_stream_loading = False
+        self._remember_current_track(track, path)
         self.query_one("#stream-header", Label).update("NOW PLAYING")
         album = "" if is_missing_album(track.album) else str(track.album).strip()
         provider = str(track.source_provider or "").strip()
@@ -135,32 +195,49 @@ class StreamTabMixin:
             0.5, self._refresh_stream_progress
         )
         columns, rows = self._stream_artwork_size()
-        self.load_stream_artwork(track, generation, columns, rows)
+        self.load_stream_artwork(track, generation, columns, rows, path)
         if self.fetch_lyrics:
             self.load_stream_lyrics(track, generation)
 
     def _stream_artwork_size(self: "OpenAudioApp") -> Tuple[int, int]:
         width = self.size.width or 80
-        if width < 60:
+        height = self.size.height or 24
+        if width < 60 or height < 28:
             return 18, 9
-        if width < 90:
+        if width < 90 or height < 36:
             return 24, 12
+        if width >= 130 and height >= 46:
+            return 36, 18
         return 30, 15
 
     @work(thread=True, group="stream-art", exclusive=True)
     def load_stream_artwork(
-        self: "OpenAudioApp", track: TrackMetadata, generation: int, columns: int, rows: int
+        self: "OpenAudioApp",
+        track: TrackMetadata,
+        generation: int,
+        columns: int,
+        rows: int,
+        path: Path | None = None,
     ) -> None:
         url = (track.cover_url or "").strip()
-        rendered = self._stream_art_cache.get(url)
+        cache_key = f"local:{path}:{url}" if path else url
+        rendered = self._stream_art_cache.get(cache_key)
         if rendered is None:
-            rendered = placeholder_cover()
-            if url:
+            if path:
+                try:
+                    cover = extract_embedded_cover(path)
+                    if cover:
+                        rendered = decode_cover(cover)
+                except CoverArtError as exc:
+                    logger.warning("Could not load embedded cover art: %s", exc)
+            if rendered is None and url:
                 try:
                     rendered = decode_cover(fetch_cover_bytes(url))
-                except Exception:
-                    rendered = placeholder_cover()
-            self._stream_art_cache[url] = rendered
+                except CoverArtError as exc:
+                    logger.warning("Could not load cover art: %s", exc)
+            if rendered is None:
+                rendered = placeholder_cover()
+            self._stream_art_cache[cache_key] = rendered
         self.app.call_from_thread(
             self._on_stream_artwork_ready, rendered, generation, columns, rows
         )
@@ -182,7 +259,7 @@ class StreamTabMixin:
 
     def _set_stream_meta_label(self: "OpenAudioApp", selector: str, text: str) -> None:
         label = self.query_one(selector, Label)
-        label.update(text)
+        label.update(Text(text))
         if text:
             label.remove_class("hidden")
         else:
@@ -194,7 +271,7 @@ class StreamTabMixin:
         widget.styles.width = "auto"
         widget.styles.height = "auto"
         widget.add_class("hidden")
-        self.query_one("#stream-header", Label).update("STREAM A TRACK")
+        self.query_one("#stream-header", Label).update("STREAM")
         self._set_stream_meta_label("#stream-track-label", "")
         self._set_stream_meta_label("#stream-artist-label", "")
         self._set_stream_meta_label("#stream-album-label", "")
@@ -420,7 +497,7 @@ class StreamTabMixin:
         self.query_one("#btn-stream-pause", Button).disabled = True
         self.query_one("#btn-stream-stop", Button).disabled = True
         self.query_one("#stream-seek-bar", SeekBar).disabled = True
-        self.query_one("#stream-header", Label).update("STREAM A TRACK")
+        self.query_one("#stream-header", Label).update("STREAM")
         self._set_stream_status(f"ERROR: {message}", "error")
 
     def toggle_stream_pause(self: "OpenAudioApp") -> None:

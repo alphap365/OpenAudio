@@ -28,7 +28,10 @@ class AudioStreamer:
 
     @classmethod
     def resolve_stream(cls, track: TrackMetadata) -> Tuple[str, Dict[str, str]]:
-        candidates = AudioMatcher.get_ranked_candidates(track)
+        if track.source_provider in ("bandcamp", "soundcloud") and track.source_url:
+            candidates = [(track.source_url, 100.0)]
+        else:
+            candidates = AudioMatcher.get_ranked_candidates(track)
         if not candidates:
             raise RuntimeError(
                 f"No audio candidates found for '{track.artist_str} - {track.title}'"
@@ -102,6 +105,44 @@ class AudioStreamer:
                 media.add_option(f":http-user-agent={user_agent}")
             if referer:
                 media.add_option(f":http-referrer={referer}")
+            player.set_media(media)
+            return VLCStreamSession(vlc, instance, player, media)
+        except Exception:
+            if media is not None:
+                media.release()
+            if player is not None:
+                player.release()
+            instance.release()
+            raise
+
+    @classmethod
+    def open_local_session(cls, path: Path) -> "VLCStreamSession":
+        """Open a local audio file in a fresh VLC session."""
+        vlc = cls._load_vlc()
+        try:
+            instance = vlc.Instance("--no-video")
+        except Exception as exc:
+            raise RuntimeError(
+                "LibVLC could not be started. Install the VLC desktop/runtime "
+                "for this platform and ensure its native libraries are available."
+            ) from exc
+        if instance is None:
+            raise RuntimeError(
+                "LibVLC could not be started. Install the VLC desktop/runtime "
+                "for this platform and ensure its native libraries are available."
+            )
+        player = None
+        media = None
+        try:
+            player = instance.media_player_new()
+            # A proper file URI keeps paths containing '#', '?' or
+            # non-ASCII characters intact (a bare path is parsed as an
+            # MRL, where '#' starts a fragment).
+            media_new_location = getattr(instance, "media_new_location", None)
+            if callable(media_new_location):
+                media = media_new_location(Path(path).as_uri())
+            else:
+                media = instance.media_new(str(path))
             player.set_media(media)
             return VLCStreamSession(vlc, instance, player, media)
         except Exception:

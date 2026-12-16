@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from threading import Event
 from typing import List, Optional
 
 PLACEHOLDER_ALBUMS = frozenset(
@@ -34,6 +35,7 @@ class TrackStatus(str, Enum):
     TAGGING = "tagging"
     COMPLETED = "completed"
     SKIPPED = "skipped"
+    CANCELLED = "cancelled"
     FAILED = "failed"
 
 @dataclass
@@ -104,6 +106,8 @@ class DownloadOptions:
     mobile_mode: bool = False
     concurrent_downloads: int = 3
     quiet: bool = False
+    cancel_event: Optional[Event] = field(default=None, repr=False, compare=False)
+    pause_event: Optional[Event] = field(default=None, repr=False, compare=False)
 
     @staticmethod
     def _normalized_bitrate(value: str, default: str) -> str:

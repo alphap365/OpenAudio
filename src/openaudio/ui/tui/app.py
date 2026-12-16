@@ -1,6 +1,8 @@
 """Textual application shell: layout, tabs, and event dispatch."""
 
 import asyncio
+import threading
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from PIL import Image as PILImage
@@ -17,22 +19,33 @@ from textual.widgets import (
     Input,
     Label,
     ProgressBar,
+    Select,
     Static,
 )
 
 from openaudio import __version__
 from openaudio.core.config import get_download_options, load_config
+from openaudio.core.library import LibraryItem, MusicLibrary
+from openaudio.core.models import TrackMetadata
 from openaudio.core.streaming import VLCStreamSession
 from openaudio.utils.system import get_default_music_dir
 
 from .download import DownloadTabMixin
+from .library import LibraryTabMixin
 from .search import SearchTabMixin
 from .settings import SettingsTabMixin
 from .stream import StreamTabMixin
 from .styles import BANNER_BLOCK, CSS as APP_CSS
 from .widgets import AlbumArt, LyricLine, SeekBar
 
-class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTabMixin, App):
+class OpenAudioApp(
+    StreamTabMixin,
+    SearchTabMixin,
+    LibraryTabMixin,
+    DownloadTabMixin,
+    SettingsTabMixin,
+    App,
+):
 
     TITLE = f"OPENAUDIO v{__version__}"
     SUB_TITLE = ""
@@ -43,11 +56,13 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
         Binding("1", "switch_tab('download')", "[ 1: Download ]", show=True),
         Binding("2", "switch_tab('search')", "[ 2: Search ]", show=True),
         Binding("3", "switch_tab('stream')", "[ 3: Stream ]", show=True),
-        Binding("4", "switch_tab('settings')", "[ 4: Settings ]", show=True),
+        Binding("4", "switch_tab('library')", "[ 4: Library ]", show=True),
+        Binding("5", "switch_tab('settings')", "[ 5: Settings ]", show=True),
         Binding("f1", "switch_tab('download')", "", show=False),
         Binding("f2", "switch_tab('search')", "", show=False),
         Binding("f3", "switch_tab('stream')", "", show=False),
-        Binding("f4", "switch_tab('settings')", "", show=False),
+        Binding("f4", "switch_tab('library')", "", show=False),
+        Binding("f5", "switch_tab('settings')", "", show=False),
         Binding("tab", "next_tab", "", show=False),
         Binding("ctrl+c", "quit_app", "[ Ctrl+C: Quit ]", show=True),
     ]
@@ -57,7 +72,15 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
         self.config = load_config()
         self.download_options = get_download_options()
         self.is_downloading = False
+        self.download_cancel_event: Optional[threading.Event] = None
+        self.download_pause_event: Optional[threading.Event] = None
         self.active_tab = "download"
+        self.library: Optional[MusicLibrary] = None
+        self.library_items_cache: List[LibraryItem] = []
+        self._library_lock = threading.RLock()
+        self.current_track: Optional[TrackMetadata] = None
+        self.current_track_path: Optional[Path] = None
+        self.current_library_id: Optional[int] = None
         self.stream_session: Optional[VLCStreamSession] = None
         self.is_stream_loading = False
         self._stream_generation = 0
@@ -83,6 +106,9 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
         self.save_lrc = self.config.get("save_lrc", False)
         self.overwrite = self.config.get("overwrite", False)
         self.fill_missing_metadata = self.config.get("fill_missing_metadata", True)
+        self.auto_index_downloads = self.config.get("auto_index_downloads", True)
+        self.auto_save_playlists = self.config.get("auto_save_playlists", True)
+        self.scan_library_on_start = self.config.get("scan_library_on_start", False)
         self.search_source = str(self.config.get("search_source", "auto")).lower()
         if self.search_source not in ("auto", "spotify", "ytmusic"):
             self.search_source = "auto"
@@ -99,23 +125,10 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
             yield Button("DOWNLOAD", id="tab-btn-download", classes="tab-btn-active")
             yield Button("SEARCH", id="tab-btn-search", classes="tab-btn")
             yield Button("STREAM", id="tab-btn-stream", classes="tab-btn")
+            yield Button("LIBRARY", id="tab-btn-library", classes="tab-btn")
             yield Button("SETTINGS", id="tab-btn-settings", classes="tab-btn")
 
         with Vertical(id="pane-download", classes="tab-pane-view"):
-            with Center():
-                yield Static(Text(BANNER_BLOCK, no_wrap=True), classes="banner-text")
-
-            with Center():
-                yield Input(
-                    placeholder="Enter Spotify or YouTube link, or type song name...",
-                    id="download-url-input",
-                    classes="center-input",
-                )
-
-            with Horizontal(classes="btn-row"):
-                yield Button("DOWNLOAD", id="btn-start-download", classes="btn-primary")
-                yield Button("CLEAR", id="btn-clear-input", classes="btn-secondary")
-
             with Center():
                 with Vertical(id="download-monitor", classes="monitor-card hidden"):
                     with Horizontal(classes="monitor-top"):
@@ -131,24 +144,59 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
                         yield Label("", id="track-speed", classes="meta-item")
                         yield Label("", id="track-eta", classes="meta-item")
                     with Horizontal(classes="progress-row"):
-                        yield Label("PLAYLIST", classes="progress-label")
+                        yield Label("QUEUE", classes="progress-label")
                         yield ProgressBar(total=100, show_eta=False, id="batch-progress", classes="monitor-bar")
                         yield Label("0%", id="batch-percent", classes="progress-percent")
                     yield Label("0 / 0 tracks", id="batch-label", classes="batch-label")
                     yield Label("", id="metrics-label", classes="monitor-metrics")
+
+            with Vertical(id="download-entry", classes="download-entry"):
+                with Center():
+                    yield Static(
+                        Text(BANNER_BLOCK, no_wrap=True),
+                        id="download-banner",
+                        classes="banner-text",
+                    )
+
+                with Center():
+                    yield Input(
+                        placeholder="Enter Spotify or YouTube link, or type song name...",
+                        id="download-url-input",
+                        classes="center-input",
+                    )
+
+                with Center():
+                    with Horizontal(classes="download-actions"):
+                        yield Button("DOWNLOAD", id="btn-start-download", classes="btn-primary")
+                        yield Button("CLEAR", id="btn-clear-input", classes="btn-secondary")
+
+            with Center():
+                with Horizontal(id="download-controls", classes="download-controls hidden"):
+                    yield Button(
+                        "PAUSE",
+                        id="btn-pause-download",
+                        classes="btn-secondary",
+                        disabled=True,
+                    )
+                    yield Button(
+                        "CANCEL",
+                        id="btn-cancel-download",
+                        classes="btn-secondary",
+                        disabled=True,
+                    )
 
         with Vertical(id="pane-search", classes="tab-pane-view hidden"):
             yield Label("LIVE MUSIC SEARCH & DISCOVERY", classes="section-header")
 
             with Center():
                 yield Input(
-                    placeholder="Search music live as you type...",
+                    placeholder="Search your library and online catalogs...",
                     id="live-search-input",
                     classes="center-input",
                 )
 
             yield Label(
-                "Start typing to search the selected catalog",
+                "Search your local library and selected catalog",
                 id="search-status",
                 classes="search-status search-status-idle",
             )
@@ -203,6 +251,56 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
                     id="stream-status",
                     classes="stream-status stream-status-idle",
                 )
+
+        with Vertical(id="pane-library", classes="tab-pane-view hidden"):
+            yield Label(
+                "LOCAL MUSIC LIBRARY",
+                classes="section-header library-section-header",
+            )
+            with Center():
+                yield Input(
+                    placeholder="Search local tracks...",
+                    id="library-search-input",
+                    classes="center-input library-search-input",
+                )
+            yield Label("0 TRACK(S)", id="library-status", classes="library-status")
+            with Center(classes="search-table-container library-table-container"):
+                yield DataTable(
+                    id="library-table",
+                    classes="library-table",
+                    zebra_stripes=True,
+                )
+            with Center():
+                with Horizontal(classes="library-action-stack"):
+                    yield Button("SCAN", id="btn-library-scan", classes="btn-secondary")
+                    yield Button("PLAY", id="btn-library-play", classes="btn-primary")
+                    yield Button("FAVORITE", id="btn-library-favorite", classes="btn-secondary")
+                    yield Button("FIX TAGS", id="btn-library-repair", classes="btn-secondary")
+                    yield Button(
+                        "PLAYLISTS",
+                        id="btn-library-playlists",
+                        classes="btn-secondary",
+                    )
+            with Center():
+                with Vertical(
+                    id="library-playlist-panel",
+                    classes="library-playlist-stack hidden",
+                ):
+                    with Horizontal(classes="library-playlist-row"):
+                        yield Input(
+                            placeholder="New playlist name",
+                            id="library-playlist-name",
+                            classes="library-playlist-input",
+                        )
+                        yield Button("CREATE", id="btn-library-playlist-create", classes="btn-secondary")
+                    with Horizontal(classes="library-playlist-row"):
+                        yield Select(
+                            [],
+                            prompt="SELECT PLAYLIST",
+                            id="library-playlist-select",
+                            classes="library-playlist-select",
+                        )
+                        yield Button("ADD", id="btn-library-playlist-add", classes="btn-secondary")
 
         with Vertical(id="pane-settings", classes="tab-pane-view hidden"):
             with Center():
@@ -325,6 +423,13 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
         table.add_column("ARTIST", width=14)
         table.add_column("DURATION", width=10)
         table.add_column("SOURCE", width=8)
+        library_table = self.query_one("#library-table", DataTable)
+        library_table.cursor_type = "row"
+        library_table.add_column("NO", width=4)
+        library_table.add_column("TITLE", width=18)
+        library_table.add_column("ARTIST", width=12)
+        library_table.add_column("ALBUM", width=16)
+        library_table.add_column("DURATION", width=8)
         self._update_compact_layout(self.size.width)
         self.set_interval(0.12, self._animate_activity)
 
@@ -340,6 +445,13 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
     def _set_activity(self, status: str) -> None:
         self._activity_status = status
         self._render_activity()
+
+    def _remember_current_track(
+        self, track: TrackMetadata, path: Optional[Path] = None
+    ) -> None:
+        self.current_track = track
+        self.current_track_path = path
+        self.current_library_id = None
 
     def _animate_activity(self) -> None:
         if self._activity_status not in ("READY", "COMPLETE", "FAILED"):
@@ -365,17 +477,20 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
         p_dl = self.query_one("#pane-download", Vertical)
         p_sr = self.query_one("#pane-search", Vertical)
         p_sm = self.query_one("#pane-stream", Vertical)
+        p_lb = self.query_one("#pane-library", Vertical)
         p_st = self.query_one("#pane-settings", Vertical)
 
         b_dl = self.query_one("#tab-btn-download", Button)
         b_sr = self.query_one("#tab-btn-search", Button)
         b_sm = self.query_one("#tab-btn-stream", Button)
+        b_lb = self.query_one("#tab-btn-library", Button)
         b_st = self.query_one("#tab-btn-settings", Button)
 
         for p, b in [
             (p_dl, b_dl),
             (p_sr, b_sr),
             (p_sm, b_sm),
+            (p_lb, b_lb),
             (p_st, b_st),
         ]:
             p.add_class("hidden")
@@ -397,13 +512,19 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
             b_sm.remove_class("tab-btn")
             b_sm.add_class("tab-btn-active")
             self.query_one("#stream-track-input", Input).focus()
+        elif tab_name == "library":
+            p_lb.remove_class("hidden")
+            b_lb.remove_class("tab-btn")
+            b_lb.add_class("tab-btn-active")
+            self.refresh_library_table()
+            self.query_one("#library-search-input", Input).focus()
         elif tab_name == "settings":
             p_st.remove_class("hidden")
             b_st.remove_class("tab-btn")
             b_st.add_class("tab-btn-active")
 
     def action_next_tab(self) -> None:
-        order = ["download", "search", "stream", "settings"]
+        order = ["download", "search", "stream", "library", "settings"]
         idx = order.index(self.active_tab)
         next_idx = (idx + 1) % len(order)
         self.action_switch_tab(order[next_idx])
@@ -431,6 +552,8 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
             self.action_switch_tab("search")
         elif btn_id == "tab-btn-stream":
             self.action_switch_tab("stream")
+        elif btn_id == "tab-btn-library":
+            self.action_switch_tab("library")
         elif btn_id == "tab-btn-settings":
             self.action_switch_tab("settings")
 
@@ -443,6 +566,10 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
             input_w = self.query_one("#download-url-input", Input)
             input_w.value = ""
             input_w.focus()
+        elif btn_id == "btn-pause-download":
+            self.toggle_download_pause()
+        elif btn_id == "btn-cancel-download":
+            self.cancel_download_task()
 
         elif btn_id == "btn-download-search-selected":
             self.download_selected_search_track()
@@ -455,7 +582,7 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
             table.clear()
             self.search_results_cache = []
             self._set_search_status(
-                "Start typing to search the selected catalog", "idle"
+                "Search your local library and selected catalog", "idle"
             )
             input_w.focus()
         elif btn_id == "btn-stream-play":
@@ -466,6 +593,20 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
             self.stop_stream()
         elif btn_id == "btn-stream-lyrics-toggle":
             self._toggle_stream_lyrics_expanded()
+        elif btn_id == "btn-library-scan":
+            self.scan_library_folder()
+        elif btn_id == "btn-library-play":
+            self.play_selected_library_track()
+        elif btn_id == "btn-library-favorite":
+            self.toggle_selected_library_favorite()
+        elif btn_id == "btn-library-repair":
+            self.repair_selected_metadata()
+        elif btn_id == "btn-library-playlists":
+            self.toggle_library_playlists()
+        elif btn_id == "btn-library-playlist-create":
+            self.create_library_playlist()
+        elif btn_id == "btn-library-playlist-add":
+            self.add_selected_to_playlist()
 
         elif btn_id.startswith("fmt-"):
             fmt = btn_id.replace("fmt-", "")
@@ -585,6 +726,8 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
             query = event.value.strip()
             if query:
                 self.start_stream()
+        elif event.input.id == "library-search-input":
+            self.refresh_library_table(event.value.strip())
 
     def on_unmount(self) -> None:
         self.stop_stream(update_ui=False)
@@ -602,18 +745,22 @@ class OpenAudioApp(StreamTabMixin, SearchTabMixin, DownloadTabMixin, SettingsTab
                 self.search_debounce_task.cancel()
 
             if len(query) >= 2:
-                self._set_search_status("SEARCHING CATALOG...", "busy")
+                self._set_search_status(
+                    "SEARCHING LOCAL LIBRARY AND CATALOG...", "busy"
+                )
                 self.search_debounce_task = asyncio.create_task(self._debounced_search(query))
             elif not query:
                 table = self.query_one("#search-data-table", DataTable)
                 table.clear()
                 self.search_results_cache = []
                 self._set_search_status(
-                    "Start typing to search the selected catalog",
+                    "Search your local library and selected catalog",
                     "idle",
                 )
             else:
                 self._set_search_status("TYPE AT LEAST 2 CHARACTERS", "idle")
+        elif event.input.id == "library-search-input":
+            self.refresh_library_table(event.value.strip())
 
 def run_interactive_tui() -> None:
     app = OpenAudioApp()

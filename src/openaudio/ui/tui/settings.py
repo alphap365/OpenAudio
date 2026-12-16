@@ -74,6 +74,9 @@ class SettingsTabMixin:
         config_to_save["overwrite"] = self.overwrite
         config_to_save["concurrent_downloads"] = self.concurrent_downloads
         config_to_save["fill_missing_metadata"] = self.fill_missing_metadata
+        config_to_save["auto_index_downloads"] = self.auto_index_downloads
+        config_to_save["auto_save_playlists"] = self.auto_save_playlists
+        config_to_save["scan_library_on_start"] = self.scan_library_on_start
         config_to_save["search_source"] = self.search_source
 
         try:

@@ -9,9 +9,15 @@ terminals without graphics support.
 
 from __future__ import annotations
 
+import base64
+import binascii
 from io import BytesIO
+from pathlib import Path
 from typing import Tuple
 
+from mutagen import File as MutagenFile
+from mutagen import MutagenError
+from mutagen.flac import Picture
 import requests
 from PIL import Image, ImageDraw, ImageOps
 
@@ -53,6 +59,54 @@ def fetch_cover_bytes(url: str, timeout: float = 8.0) -> bytes:
     if len(data) > MAX_COVER_BYTES:
         raise CoverArtError("Cover art is too large")
     return data
+
+
+def extract_embedded_cover(path: Path) -> bytes | None:
+    """Read the embedded front-cover image from a local audio file."""
+
+    try:
+        audio = MutagenFile(path)
+    except (MutagenError, OSError) as exc:
+        raise CoverArtError(f"Could not read embedded cover art: {exc}") from exc
+    if audio is None:
+        return None
+
+    pictures: list[object] = list(getattr(audio, "pictures", ()) or ())
+    tags = audio.tags
+    if tags is not None:
+        getall = getattr(tags, "getall", None)
+        if callable(getall):
+            pictures.extend(getall("APIC"))
+
+        get = getattr(tags, "get", None)
+        if callable(get):
+            pictures.extend(get("covr", ()) or ())
+            encoded_pictures = get("metadata_block_picture", ()) or ()
+            if isinstance(encoded_pictures, (str, bytes)):
+                encoded_pictures = (encoded_pictures,)
+            for encoded in encoded_pictures:
+                try:
+                    encoded_bytes = (
+                        encoded.encode("ascii") if isinstance(encoded, str) else encoded
+                    )
+                    pictures.append(Picture(base64.b64decode(encoded_bytes, validate=True)))
+                except (binascii.Error, MutagenError, UnicodeEncodeError, ValueError) as exc:
+                    raise CoverArtError(
+                        f"Could not decode embedded cover art: {exc}"
+                    ) from exc
+
+    ordered = sorted(
+        pictures,
+        key=lambda picture: getattr(picture, "type", None) != 3,
+    )
+    for picture in ordered:
+        data = getattr(picture, "data", picture)
+        if isinstance(data, (bytes, bytearray, memoryview)) and data:
+            cover = bytes(data)
+            if len(cover) > MAX_COVER_BYTES:
+                raise CoverArtError("Embedded cover art is too large")
+            return cover
+    return None
 
 
 def decode_cover(data: bytes, max_size: Tuple[int, int] = MAX_COVER_SIZE) -> Image.Image:

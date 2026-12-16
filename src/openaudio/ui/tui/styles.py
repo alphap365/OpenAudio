@@ -21,6 +21,17 @@ CSS = """
         overflow-x: auto;
     }
 
+    * {
+        scrollbar-background: #000000;
+        scrollbar-background-hover: #000000;
+        scrollbar-background-active: #000000;
+        scrollbar-color: #666666;
+        scrollbar-color-hover: #aaaaaa;
+        scrollbar-color-active: #ffffff;
+        scrollbar-size-vertical: 1;
+        scrollbar-size-horizontal: 1;
+    }
+
     Header {
         background: #000000;
         color: #ffffff;
@@ -141,7 +152,8 @@ CSS = """
         border: solid #333333;
         background: #000000;
         color: #ffffff;
-        width: 78;
+        width: 1fr;
+        max-width: 78;
         text-align: center;
         margin-top: 1;
         margin-bottom: 1;
@@ -224,11 +236,32 @@ CSS = """
         background: #222222;
     }
 
+    .download-entry {
+        width: 100%;
+    }
+
+    .download-actions,
+    .download-controls {
+        width: 100%;
+        max-width: 78;
+        height: 3;
+        margin: 1 0;
+        align: center middle;
+    }
+
+    .download-actions Button,
+    .download-controls Button {
+        width: 1fr;
+        min-width: 0;
+        margin: 0 1;
+        padding: 0 1;
+    }
+
     
     .monitor-card {
         border: solid #ffffff;
         background: #000000;
-        padding: 1 3;
+        padding: 0 3;
         width: 1fr;
         max-width: 78;
         height: auto;
@@ -344,6 +377,100 @@ CSS = """
 
     .search-table:focus {
         border: solid #ffffff;
+    }
+
+    .library-status {
+        width: 100%;
+        text-align: center;
+        color: #8a8a8a;
+        margin: 0 0 1 0;
+    }
+
+    .library-status-error {
+        color: #f87171;
+    }
+
+    .library-table {
+        border: solid #333333;
+        background: #000000;
+        width: 1fr;
+        max-width: 100;
+        height: 1fr;
+        min-height: 3;
+        max-height: 16;
+    }
+
+    .library-playlists-open .library-table {
+        max-height: 10;
+    }
+
+    .library-playlists-open .library-search-input,
+    .library-playlists-open .library-action-stack,
+    .library-playlists-open .library-playlist-stack {
+        margin: 0;
+    }
+
+    .library-table:focus {
+        border: solid #ffffff;
+    }
+
+    .library-section-header {
+        margin-bottom: 0;
+    }
+
+    .library-search-input {
+        margin: 1 0;
+    }
+
+    .library-table-container {
+        margin: 0;
+        max-height: 12;
+    }
+
+    .library-action-stack {
+        width: 100%;
+        max-width: 100;
+        height: 3;
+        margin: 1 0;
+        align: center middle;
+    }
+
+    .library-action-stack Button {
+        width: 1fr;
+        min-width: 0;
+        margin: 0 2;
+        padding: 0 1;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .library-playlist-stack {
+        width: 100%;
+        max-width: 78;
+        height: auto;
+        margin: 1 0;
+        align: center middle;
+    }
+
+    .library-playlist-row {
+        width: 100%;
+        max-width: 78;
+        height: 3;
+        margin: 0 0 1 0;
+        align: center middle;
+    }
+
+    .library-playlist-input,
+    .library-playlist-select {
+        width: 1fr;
+        min-width: 8;
+        margin: 0 2;
+    }
+
+    .library-playlist-row Button {
+        width: 16;
+        min-width: 12;
+        margin: 0 2;
     }
 
     .search-status {

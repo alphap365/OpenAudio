@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from openaudio import __version__
+from openaudio.core.batch import read_batch_inputs
 from openaudio.core.config import get_download_options, get_search_source
 from openaudio.ui.cli import execute_download, execute_stream, run_diagnostics
 from openaudio.ui.mobile import MobileTUI
@@ -216,9 +217,12 @@ def main():
             ui.display_error_popup("Batch File Not Found", f"Cannot open {bpath}")
             sys.exit(1)
 
-        with open(bpath, "r", encoding="utf-8-sig", errors="replace") as f:
-            lines = (line.strip() for line in f)
-            urls = [line for line in lines if line and not line.startswith("#")]
+        try:
+            urls = read_batch_inputs(bpath)
+        except ValueError as exc:
+            ui = DownloadUI()
+            ui.display_error_popup("Invalid Batch File", str(exc))
+            sys.exit(1)
 
         exit_code = 0
         for u in urls:

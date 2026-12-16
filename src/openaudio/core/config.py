@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Any, Dict
 
@@ -25,6 +26,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "embed_cover": True,
     "overwrite": False,
     "fill_missing_metadata": True,
+    "auto_index_downloads": True,
+    "auto_save_playlists": True,
+    "scan_library_on_start": False,
     "search_source": "auto",
     "max_retries": 3,
     "rate_limit_delay": 1.2,
@@ -59,22 +63,43 @@ def _coerce_choice(value: Any, default: str, choices: tuple[str, ...]) -> str:
     return text if text in choices else default
 
 
+def _read_json_object(path: Path) -> Dict[str, Any] | None:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _normalize_config(data: Dict[str, Any]) -> Dict[str, Any]:
+    config = dict(DEFAULT_CONFIG)
+    config.update(data)
+    for key in ("auto_index_downloads", "auto_save_playlists", "scan_library_on_start"):
+        value = config.get(key, DEFAULT_CONFIG[key])
+        if isinstance(value, str):
+            config[key] = value.strip().casefold() in {"1", "true", "yes", "on"}
+        else:
+            config[key] = bool(value)
+    config["search_source"] = _coerce_choice(
+        config.get("search_source"), "auto", SUPPORTED_SEARCH_SOURCES
+    )
+    return config
+
+
 def load_config() -> Dict[str, Any]:
     if not CONFIG_FILE.exists():
         save_config(DEFAULT_CONFIG)
         return dict(DEFAULT_CONFIG)
 
-    try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            config = dict(DEFAULT_CONFIG)
-            config.update(data)
-            config["search_source"] = _coerce_choice(
-                config.get("search_source"), "auto", SUPPORTED_SEARCH_SOURCES
-            )
-            return config
-    except Exception:
+    data = _read_json_object(CONFIG_FILE)
+    if data is None:
+        # A corrupt/truncated config must not silently lose user settings:
+        # fall back to the last good backup written by save_config().
+        data = _read_json_object(CONFIG_FILE.with_suffix(".bak"))
+    if data is None:
         return dict(DEFAULT_CONFIG)
+    return _normalize_config(data)
 
 
 def get_search_source() -> str:
@@ -85,11 +110,24 @@ def get_search_source() -> str:
 
 def save_config(config: Dict[str, Any]) -> Path | None:
     serialized = json.dumps(config, indent=2)
+    tmp_path = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(serialized, encoding="utf-8")
+        if _read_json_object(CONFIG_FILE) is not None:
+            # Back up only a parseable file: overwriting the last good
+            # .bak with a corrupt primary defeats the recovery path.
+            try:
+                shutil.copy2(CONFIG_FILE, CONFIG_FILE.with_suffix(".bak"))
+            except OSError:
+                pass
+        tmp_path.write_text(serialized, encoding="utf-8")
+        os.replace(tmp_path, CONFIG_FILE)
         return CONFIG_FILE
     except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
         local_cfg = Path.cwd() / "openaudio_config.json"
         try:
             local_cfg.write_text(serialized, encoding="utf-8")
