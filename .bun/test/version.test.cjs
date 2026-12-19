@@ -18,7 +18,15 @@ function pyprojectVersion() {
 }
 
 function packageVersion() {
-    return JSON.parse(read("npm/package.json")).version;
+    return JSON.parse(read(".bun/package.json")).version;
+}
+
+function lockVersion() {
+    const match = /^    "\.bun": \{\r?\n      "name": "[^"]+",\r?\n      "version": "([^"]+)"/m.exec(
+        read("bun.lock"),
+    );
+    assert.ok(match, "bun.lock should include the launcher workspace");
+    return match[1];
 }
 
 function pythonVersion() {
@@ -27,13 +35,14 @@ function pythonVersion() {
     return match[1];
 }
 
-test("the npm package version matches the Python package version", () => {
+test("the launcher workspace version matches the Python package version", () => {
     assert.equal(packageVersion(), pyprojectVersion());
     assert.equal(packageVersion(), pythonVersion());
+    assert.equal(packageVersion(), lockVersion());
 });
 
 test("the npm tarball ships every runtime file", () => {
-    const packageJson = JSON.parse(read("npm/package.json"));
+    const packageJson = JSON.parse(read(".bun/package.json"));
     assert.ok(packageJson.files.includes("bin/"));
     assert.ok(packageJson.files.includes("lib/"));
     assert.equal(packageJson.bin.openaudio, "bin/openaudio.cjs");
