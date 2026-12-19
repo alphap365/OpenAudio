@@ -29,5 +29,5 @@ graphify/
 *.zip
 *.tgz
 
-# Local npm dependencies
-npm/node_modules/
+# Local JavaScript dependencies
+node_modules/

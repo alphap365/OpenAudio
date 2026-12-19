@@ -1,0 +1,7 @@
+{
+  "name": "openaudio-workspace",
+  "private": true,
+  "workspaces": [
+    ".bun"
+  ]
+}

@@ -6,7 +6,7 @@
 # Actions with organization "alphap365", repository "OpenAudio", and workflow
 # filename "npm-publish.yml". Requires npm >= 11.5.1 (the runner's CLI is
 # upgraded below). Stable semver versions only: pyproject.toml, __init__.py,
-# and npm/package.json must all agree.
+# and .bun/package.json must all agree.
 name: Publish npm
 
 on:
@@ -45,26 +45,25 @@ jobs:
           ref: ${{ inputs.tag }}
           fetch-depth: 1
 
-      - uses: actions/setup-node@v6
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: '24'
-          package-manager-cache: false
+          bun-version: 1.5.0
 
       - name: Enforce tag/version agreement
         id: check
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          node <<'JS'
+          bun -e '
           const fs = require("node:fs");
 
           const tag = process.env.TAG ?? "";
           if (!tag.startsWith("v")) {
-              console.error(`Refusing: tag must start with 'v', got ${JSON.stringify(tag)}`);
+              console.error(`Refusing: tag must start with v, got ${JSON.stringify(tag)}`);
               process.exit(1);
           }
 
-          const pkg = JSON.parse(fs.readFileSync("npm/package.json", "utf8"));
+          const pkg = JSON.parse(fs.readFileSync(".bun/package.json", "utf8"));
           const version = pkg.version;
           const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
           if (!semver.test(version)) {
@@ -84,13 +83,13 @@ jobs:
           }
 
           if (`v${version}` !== tag) {
-              console.error(`Tag ${tag} does not match npm/package.json version ${version}.`);
+              console.error(`Tag ${tag} does not match .bun/package.json version ${version}.`);
               process.exit(1);
           }
           if (pyproject[1] !== version || init[1] !== version) {
               console.error(
                   `Version mismatch: pyproject.toml=${pyproject[1]}, ` +
-                  `__init__.py=${init[1]}, npm/package.json=${version}`,
+                  `__init__.py=${init[1]}, .bun/package.json=${version}`,
               );
               process.exit(1);
           }
@@ -101,11 +100,10 @@ jobs:
               `version=${version}\ndist_tag=${distTag}\n`,
           );
           console.log(`Validated ${version}; dist-tag: ${distTag}`);
-          JS
+          '
 
       - name: Run launcher tests
-        working-directory: npm
-        run: npm test
+        run: bun test
 
 
   package:
@@ -120,16 +118,15 @@ jobs:
           ref: ${{ inputs.tag }}
           fetch-depth: 1
 
-      - uses: actions/setup-node@v6
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: '24'
-          package-manager-cache: false
+          bun-version: 1.5.0
 
       - name: Pack from the tag
-        working-directory: npm
+        working-directory: .bun
         run: |
           mkdir -p ../dist-npm
-          npm pack --pack-destination ../dist-npm
+          bun pm pack --destination ../dist-npm
 
       - name: Verify exactly one tarball
         run: |

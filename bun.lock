@@ -1,0 +1,19 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "openaudio-workspace",
+    },
+    ".bun": {
+      "name": "@alphap365/openaudio",
+      "version": "1.1.5",
+      "bin": {
+        "openaudio": "bin/openaudio.cjs",
+      },
+    },
+  },
+  "packages": {
+    "@alphap365/openaudio": ["@alphap365/openaudio@workspace:.bun"],
+  }
+}

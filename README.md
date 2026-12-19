@@ -519,11 +519,21 @@ exactly what the source provided.
 
 ## 🧑‍💻 Development
 
-Install the development dependencies with [uv](https://docs.astral.sh/uv/):
+Install the Python development dependencies with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv sync --group dev
 ```
+
+Install [Bun](https://bun.sh/) to work on the launcher, then install the
+workspace from the repository root:
+
+```bash
+bun install
+```
+
+The root `package.json` registers `.bun/` as a workspace, `bunfig.toml` points
+the test runner there, and `bun.lock` tracks the workspace.
 
 Run the checks:
 
@@ -531,7 +541,7 @@ Run the checks:
 uv run pytest                        # 🧪 test suite
 uv run ruff check src tests          # 🧹 lint
 uv run ty check                      # 🔍 type check
-npm test                             # 📦 launcher tests (run from npm/)
+bun test                             # 📦 launcher tests
 ```
 
 ---

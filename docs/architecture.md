@@ -40,7 +40,7 @@ The UI consumes the same pipeline and models as the CLI; source resolution and t
 
 The Python CLI is exposed as the `openaudio` console script declared in
 `pyproject.toml`, and as `python -m openaudio` through
-`src/openaudio/__main__.py`. The npm package in `npm/` is a launcher, not a
+`src/openaudio/__main__.py`. The npm package in `.bun/` is a launcher, not a
 second implementation: it resolves an installed Python app, can install it with
 `openaudio setup`, and forwards arguments to `python -m openaudio` or the
 console script. The

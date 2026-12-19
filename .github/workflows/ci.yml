@@ -46,19 +46,20 @@ jobs:
       - name: Run ty
         run: uv run --python ${{ matrix.python-version }} ty check
 
-  npm-test:
-    name: npm launcher tests
+  bun-test:
+    name: Bun launcher tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v6
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: '24'
-          package-manager-cache: false
+          bun-version: 1.5.0
 
-      - name: Run npm tests
-        working-directory: npm
-        run: npm test
+      - name: Install Bun dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run Bun tests
+        run: bun test

@@ -5,6 +5,24 @@ package is a launcher for the Python application. It does not bundle Python or
 `pyopenaudio`; it checks the environment, installs the app on request, and then
 forwards every argument to it.
 
+The launcher source lives in `.bun/` and uses Bun for development, tests, and
+tarball creation. It remains an npm package for end users; release workflows
+publish the Bun-packed tarball to npmjs.com and GitHub Packages.
+
+## Launcher development
+
+Run Bun commands from the repository root:
+
+```bash
+bun install
+bun test
+```
+
+The root `package.json` registers `.bun/` as a workspace, `bunfig.toml` points
+the test runner at that directory, and the root `bun.lock` records the
+workspace. Re-run `bun install` after changing workspace package metadata so
+the lockfile stays in sync.
+
 ## Requirements
 
 | Dependency | Required | Notes |
@@ -77,14 +95,14 @@ tarball to npmjs.com with provenance and to GitHub Packages.
 Before the first workflow run:
 
 1. Publish the package once manually (`npm publish --access public` from
-   `npm/`); trusted publishing can only be configured for an existing package.
+   `.bun/`); trusted publishing can only be configured for an existing package.
 2. On npmjs.com, open the package settings and add a GitHub Actions trusted
    publisher with organization `alphap365`, repository `OpenAudio`, workflow
    filename `npm-publish.yml`, and no environment name. Complete the first OIDC
    publish within two days of saving the configuration.
 3. Bump the version in `pyproject.toml`, `src/openaudio/__init__.py`, and
-   `npm/package.json` together. `npm test` enforces that the three versions
-   match.
+   `.bun/package.json` together, then run `bun install` from the repository
+   root to refresh `bun.lock`. `bun test` checks that all four versions match.
 
 Then create the release tag with the standard release workflow and run
 **Publish npm** with that tag. By default, the workflow publishes to both
@@ -111,4 +129,4 @@ Notes:
 - To add an approval gate, create a GitHub environment named `npm`, uncomment
   the `environment:` block in the workflow, and set the same environment name in
   the npm trusted-publisher form.
-- `npm/README.md` is the package-facing readme shown on npmjs.com.
+- `.bun/README.md` is the package-facing readme shown on npmjs.com.
