@@ -32,6 +32,7 @@ from openaudio.utils.system import get_default_music_dir
 
 from .download import DownloadTabMixin
 from .library import LibraryTabMixin
+from .queue import PlaybackQueue
 from .search import SearchTabMixin
 from .settings import SettingsTabMixin
 from .stream import StreamTabMixin
@@ -64,6 +65,26 @@ class OpenAudioApp(
         Binding("f4", "switch_tab('library')", "", show=False),
         Binding("f5", "switch_tab('settings')", "", show=False),
         Binding("tab", "next_tab", "", show=False),
+        Binding(
+            "shift+left",
+            "stream_previous",
+            "[ Shift+←: Prev ]",
+            show=True,
+            priority=True,
+        ),
+        Binding(
+            "shift+right",
+            "stream_next",
+            "[ Shift+→: Next ]",
+            show=True,
+            priority=True,
+        ),
+        Binding(
+            "shift+delete",
+            "delete_playlist_shortcut",
+            "",
+            show=False,
+        ),
         Binding("ctrl+c", "quit_app", "[ Ctrl+C: Quit ]", show=True),
     ]
 
@@ -85,6 +106,19 @@ class OpenAudioApp(
         self.is_stream_loading = False
         self._stream_generation = 0
         self._stream_timer = None
+        self.playback_queue = PlaybackQueue()
+        self._queue_failure_streak = 0
+        self._stream_from_queue = False
+        self._queue_panel_open: Optional[bool] = None
+        self.active_library_tab = "songs"
+        self.expanded_playlists: set[str] = set()
+        self.selected_playlist_key = "liked"
+        self.selected_playlist_track: Optional[Tuple[str, LibraryItem]] = None
+        self.library_playlist_rows_cache: List[dict] = []
+        self.library_playlist_tracks_cache: Dict[str, List[LibraryItem]] = {}
+        self.library_artist_cache: List[Tuple[str, int, int]] = []
+        self.library_artist_tracks_cache: List[LibraryItem] = []
+        self.library_selected_artist: Optional[str] = None
         self._stream_lyrics: List[Tuple[float, str]] = []
         self._stream_lyric_times: List[float] = []
         self._stream_lyric_index = -1
@@ -211,47 +245,138 @@ class OpenAudioApp(
                 yield Button("CLEAR", id="btn-clear-search", classes="btn-secondary")
 
         with Vertical(id="pane-stream", classes="tab-pane-view hidden"):
-            with VerticalScroll(classes="stream-card"):
-                yield Label("STREAM A TRACK", id="stream-header", classes="section-header")
-                yield Input(
-                    placeholder="Enter a song query or single-track URL...",
-                    id="stream-track-input",
-                    classes="stream-input",
-                )
-                with Horizontal(classes="stream-row"):
-                    yield Button("PLAY", id="btn-stream-play", classes="stream-action btn-primary")
-                    yield Button("PAUSE", id="btn-stream-pause", classes="stream-action btn-secondary", disabled=True)
-                    yield Button("STOP", id="btn-stream-stop", classes="stream-action btn-secondary", disabled=True)
-                with Center(classes="stream-art-wrap"):
-                    yield AlbumArt(id="stream-art", classes="stream-art hidden")
-                yield Label("", id="stream-track-label", classes="stream-title hidden")
-                yield Label("", id="stream-artist-label", classes="stream-artist hidden")
-                yield Label("", id="stream-album-label", classes="stream-album hidden")
-                yield SeekBar(
-                    id="stream-seek-bar",
-                    classes="stream-seek-bar",
-                    disabled=True,
-                )
-                yield Label("00:00 / 00:00", id="stream-time-label", classes="stream-time")
-                yield Label(
-                    "",
-                    id="stream-lyrics-preview",
-                    classes="stream-lyrics-preview hidden",
-                )
-                yield Button(
-                    "SHOW FULL LYRICS",
-                    id="btn-stream-lyrics-toggle",
-                    classes="stream-lyrics-toggle hidden",
-                )
-                yield VerticalScroll(
-                    id="stream-lyrics-full",
-                    classes="stream-lyrics-full hidden",
-                )
-                yield Label(
-                    "Click a lyric line or the timeline to seek; ← / → fine-tune",
-                    id="stream-status",
-                    classes="stream-status stream-status-idle",
-                )
+            with Horizontal(id="stream-layout", classes="stream-layout"):
+                with VerticalScroll(classes="stream-card"):
+                    with Horizontal(classes="stream-header-row"):
+                        yield Label(
+                            "STREAM A TRACK",
+                            id="stream-header",
+                            classes="section-header stream-header-label",
+                        )
+                        yield Button(
+                            "QUEUE",
+                            id="btn-stream-queue-toggle",
+                            classes="stream-queue-toggle",
+                        )
+                    yield Input(
+                        placeholder="Enter a song, single-track URL, or playlist URL...",
+                        id="stream-track-input",
+                        classes="stream-input",
+                    )
+                    with Horizontal(classes="stream-row stream-transport"):
+                        yield Button(
+                            "«",
+                            id="btn-stream-prev",
+                            classes="stream-action btn-secondary",
+                        )
+                        yield Button(
+                            "PLAY",
+                            id="btn-stream-play-pause",
+                            classes="stream-action btn-primary",
+                        )
+                        yield Button(
+                            "STOP",
+                            id="btn-stream-stop",
+                            classes="stream-action btn-secondary hidden",
+                            disabled=True,
+                        )
+                        yield Button(
+                            "»",
+                            id="btn-stream-next",
+                            classes="stream-action btn-secondary",
+                        )
+                    with Center(classes="stream-art-wrap"):
+                        yield AlbumArt(id="stream-art", classes="stream-art hidden")
+                    yield Label("", id="stream-track-label", classes="stream-title hidden")
+                    yield Label("", id="stream-artist-label", classes="stream-artist hidden")
+                    yield Label("", id="stream-album-label", classes="stream-album hidden")
+                    yield SeekBar(
+                        id="stream-seek-bar",
+                        classes="stream-seek-bar",
+                        disabled=True,
+                    )
+                    yield Label("00:00 / 00:00", id="stream-time-label", classes="stream-time")
+                    yield Label(
+                        "",
+                        id="stream-lyrics-preview",
+                        classes="stream-lyrics-preview hidden",
+                    )
+                    yield Button(
+                        "SHOW FULL LYRICS",
+                        id="btn-stream-lyrics-toggle",
+                        classes="stream-lyrics-toggle hidden",
+                    )
+                    yield VerticalScroll(
+                        id="stream-lyrics-full",
+                        classes="stream-lyrics-full hidden",
+                    )
+                    yield Label(
+                        "Click a lyric line or the timeline to seek; ← / → fine-tune; "
+                        "Shift+← / Shift+→ previous / next",
+                        id="stream-status",
+                        classes="stream-status stream-status-idle",
+                    )
+                with VerticalScroll(
+                    id="stream-queue-panel", classes="stream-queue-panel"
+                ):
+                    with Horizontal(classes="queue-header-row"):
+                        yield Label(
+                            "QUEUE",
+                            classes="section-header queue-header-label",
+                        )
+                        yield Button(
+                            "HIDE",
+                            id="btn-stream-queue-close",
+                            classes="stream-queue-toggle queue-close-btn",
+                        )
+                    yield Label(
+                        "PLAYING FROM: —",
+                        id="stream-queue-source",
+                        classes="queue-source",
+                    )
+                    yield DataTable(
+                        id="stream-queue-table",
+                        classes="stream-queue-table",
+                        zebra_stripes=True,
+                    )
+                    yield Label(
+                        "QUEUE IS EMPTY · PLAY FROM LIBRARY, SEARCH, OR ADD A LINK",
+                        id="stream-queue-empty",
+                        classes="queue-empty",
+                    )
+                    with Horizontal(classes="queue-controls"):
+                        yield Button(
+                            "« PREV",
+                            id="btn-queue-prev",
+                            classes="btn-secondary queue-btn",
+                        )
+                        yield Button(
+                            "NEXT »",
+                            id="btn-queue-next",
+                            classes="btn-secondary queue-btn",
+                        )
+                    with Horizontal(classes="queue-controls"):
+                        yield Button(
+                            "SHUFFLE: OFF",
+                            id="btn-stream-shuffle",
+                            classes="btn-secondary queue-btn",
+                        )
+                        yield Button(
+                            "REPEAT: OFF",
+                            id="btn-stream-repeat",
+                            classes="btn-secondary queue-btn",
+                        )
+                    with Horizontal(classes="queue-controls"):
+                        yield Button(
+                            "REMOVE",
+                            id="btn-queue-remove",
+                            classes="btn-secondary queue-btn",
+                        )
+                        yield Button(
+                            "CLEAR",
+                            id="btn-queue-clear",
+                            classes="btn-secondary queue-btn",
+                        )
 
         with Vertical(id="pane-library", classes="tab-pane-view hidden"):
             yield Label(
@@ -259,49 +384,142 @@ class OpenAudioApp(
                 classes="section-header library-section-header",
             )
             with Center():
+                with Horizontal(classes="library-subtab-bar"):
+                    yield Button(
+                        "SONGS",
+                        id="lib-tab-songs",
+                        classes="lib-subtab lib-subtab-active",
+                    )
+                    yield Button(
+                        "PLAYLISTS",
+                        id="lib-tab-playlists",
+                        classes="lib-subtab",
+                    )
+                    yield Button(
+                        "ARTISTS",
+                        id="lib-tab-artists",
+                        classes="lib-subtab",
+                    )
+            with Center():
                 yield Input(
                     placeholder="Search local tracks...",
                     id="library-search-input",
                     classes="center-input library-search-input",
                 )
             yield Label("0 TRACK(S)", id="library-status", classes="library-status")
-            with Center(classes="search-table-container library-table-container"):
-                yield DataTable(
-                    id="library-table",
-                    classes="library-table",
-                    zebra_stripes=True,
-                )
-            with Center():
-                with Horizontal(classes="library-action-stack"):
-                    yield Button("SCAN", id="btn-library-scan", classes="btn-secondary")
-                    yield Button("PLAY", id="btn-library-play", classes="btn-primary")
-                    yield Button("FAVORITE", id="btn-library-favorite", classes="btn-secondary")
-                    yield Button("FIX TAGS", id="btn-library-repair", classes="btn-secondary")
-                    yield Button(
-                        "PLAYLISTS",
-                        id="btn-library-playlists",
-                        classes="btn-secondary",
+            with Vertical(id="library-songs-panel", classes="library-subpane"):
+                with Center(classes="search-table-container library-table-container"):
+                    yield DataTable(
+                        id="library-table",
+                        classes="library-table",
+                        zebra_stripes=True,
                     )
-            with Center():
-                with Vertical(
-                    id="library-playlist-panel",
-                    classes="library-playlist-stack hidden",
-                ):
-                    with Horizontal(classes="library-playlist-row"):
-                        yield Input(
-                            placeholder="New playlist name",
-                            id="library-playlist-name",
-                            classes="library-playlist-input",
+                with Center():
+                    with Horizontal(classes="library-action-stack"):
+                        yield Button("SCAN", id="btn-library-scan", classes="btn-secondary")
+                        yield Button("PLAY", id="btn-library-play", classes="btn-primary")
+                        yield Button("FAVORITE", id="btn-library-favorite", classes="btn-secondary")
+                        yield Button(
+                            "QUEUE",
+                            id="btn-library-queue",
+                            classes="btn-secondary",
                         )
-                        yield Button("CREATE", id="btn-library-playlist-create", classes="btn-secondary")
+                        yield Button("FIX TAGS", id="btn-library-repair", classes="btn-secondary")
+                with Center():
                     with Horizontal(classes="library-playlist-row"):
                         yield Select(
                             [],
-                            prompt="SELECT PLAYLIST",
+                            prompt="ADD TO PLAYLIST",
                             id="library-playlist-select",
                             classes="library-playlist-select",
                         )
-                        yield Button("ADD", id="btn-library-playlist-add", classes="btn-secondary")
+                        yield Button(
+                            "ADD",
+                            id="btn-library-playlist-add",
+                            classes="btn-secondary library-add-btn",
+                        )
+            with Vertical(
+                id="library-playlists-panel",
+                classes="library-subpane hidden",
+            ):
+                with Center():
+                    with Horizontal(classes="library-playlist-toolbar"):
+                        yield Input(
+                            placeholder="Search playlists...",
+                            id="library-playlist-search",
+                            classes="library-playlist-input",
+                        )
+                        yield Button(
+                            "NEW PLAYLIST",
+                            id="btn-library-playlist-create",
+                            classes="btn-secondary library-playlist-create-btn",
+                        )
+                with Center(classes="search-table-container library-table-container"):
+                    yield DataTable(
+                        id="library-playlists-table",
+                        classes="library-table library-playlists-table",
+                        zebra_stripes=True,
+                    )
+                with Center():
+                    with Horizontal(classes="library-action-stack library-playlist-actions"):
+                        yield Button(
+                            "PLAY",
+                            id="btn-playlist-play",
+                            classes="btn-primary",
+                        )
+                        yield Button(
+                            "QUEUE",
+                            id="btn-playlist-queue",
+                            classes="btn-secondary",
+                        )
+                        yield Button(
+                            "REMOVE",
+                            id="btn-playlist-remove-track",
+                            classes="btn-secondary",
+                        )
+                        yield Button(
+                            "RENAME",
+                            id="btn-playlist-rename",
+                            classes="btn-secondary",
+                        )
+                        yield Button(
+                            "DELETE",
+                            id="btn-playlist-delete",
+                            classes="btn-secondary",
+                        )
+            with Vertical(
+                id="library-artists-panel",
+                classes="library-subpane hidden",
+            ):
+                with Center(classes="search-table-container library-table-container"):
+                    yield DataTable(
+                        id="library-artists-table",
+                        classes="library-table library-artists-table",
+                        zebra_stripes=True,
+                    )
+                with Center(classes="search-table-container library-table-container"):
+                    yield DataTable(
+                        id="library-artist-tracks-table",
+                        classes="library-table library-artist-tracks-table",
+                        zebra_stripes=True,
+                    )
+                with Center():
+                    with Horizontal(classes="library-action-stack"):
+                        yield Button(
+                            "PLAY ARTIST",
+                            id="btn-artist-play",
+                            classes="btn-primary",
+                        )
+                        yield Button(
+                            "QUEUE ARTIST",
+                            id="btn-artist-queue",
+                            classes="btn-secondary",
+                        )
+                        yield Button(
+                            "PLAY TRACK",
+                            id="btn-artist-play-track",
+                            classes="btn-secondary",
+                        )
 
         with Vertical(id="pane-settings", classes="tab-pane-view hidden"):
             with Center():
@@ -440,7 +658,39 @@ class OpenAudioApp(
         library_table.add_column("ARTIST", width=12)
         library_table.add_column("ALBUM", width=16)
         library_table.add_column("DURATION", width=8)
+        library_table.add_column("♥", width=3)
+
+        queue_table = self.query_one("#stream-queue-table", DataTable)
+        queue_table.cursor_type = "row"
+        queue_table.add_column("#", width=2)
+        queue_table.add_column("TITLE", width=18)
+        queue_table.add_column("ARTIST", width=12)
+        queue_table.add_column("TIME", width=6)
+
+        playlist_table = self.query_one("#library-playlists-table", DataTable)
+        playlist_table.cursor_type = "row"
+        playlist_table.add_column("", width=3)
+        playlist_table.add_column("NAME", width=26)
+        playlist_table.add_column("INFO", width=16)
+        playlist_table.add_column("TIME", width=8)
+
+        artists_table = self.query_one("#library-artists-table", DataTable)
+        artists_table.cursor_type = "row"
+        artists_table.add_column("ARTIST", width=30)
+        artists_table.add_column("TRACKS", width=8)
+        artists_table.add_column("ALBUMS", width=8)
+
+        artist_tracks_table = self.query_one(
+            "#library-artist-tracks-table", DataTable
+        )
+        artist_tracks_table.cursor_type = "row"
+        artist_tracks_table.add_column("NO", width=4)
+        artist_tracks_table.add_column("TITLE", width=22)
+        artist_tracks_table.add_column("ALBUM", width=18)
+        artist_tracks_table.add_column("DURATION", width=8)
+
         self._update_compact_layout(self.size.width)
+        self._refresh_stream_queue_ui()
         self.set_interval(0.12, self._animate_activity)
 
     def on_resize(self, event: Resize) -> None:
@@ -451,6 +701,19 @@ class OpenAudioApp(
             self.add_class("compact-ui")
         else:
             self.remove_class("compact-ui")
+        try:
+            layout = self.query_one("#stream-layout")
+            panel = self.query_one("#stream-queue-panel")
+        except Exception:
+            return
+        narrow = width < 100
+        layout.set_class(narrow, "stream-narrow")
+        if narrow:
+            show_queue = self._queue_panel_open is True
+        else:
+            show_queue = self._queue_panel_open is not False
+        panel.set_class(not show_queue, "hidden")
+        layout.set_class(narrow and show_queue, "stream-queue-open")
 
     def _set_activity(self, status: str) -> None:
         self._activity_status = status
@@ -539,6 +802,11 @@ class OpenAudioApp(
         next_idx = (idx + 1) % len(order)
         self.action_switch_tab(order[next_idx])
 
+    def action_delete_playlist_shortcut(self) -> None:
+        if self.active_tab != "library" or self.active_library_tab != "playlists":
+            return
+        self.delete_selected_playlist()
+
     def action_quit_app(self) -> None:
         self.stop_stream(update_ui=False)
         self.exit()
@@ -596,12 +864,24 @@ class OpenAudioApp(
                 "Search your local library and selected catalog", "idle"
             )
             input_w.focus()
-        elif btn_id == "btn-stream-play":
-            self.start_stream()
-        elif btn_id == "btn-stream-pause":
-            self.toggle_stream_pause()
+        elif btn_id == "btn-stream-play-pause":
+            self.toggle_stream_playback()
         elif btn_id == "btn-stream-stop":
             self.stop_stream()
+        elif btn_id == "btn-stream-prev" or btn_id == "btn-queue-prev":
+            self.previous_track()
+        elif btn_id == "btn-stream-next" or btn_id == "btn-queue-next":
+            self.next_track()
+        elif btn_id in ("btn-stream-queue-toggle", "btn-stream-queue-close"):
+            self.toggle_stream_queue_panel()
+        elif btn_id == "btn-stream-shuffle":
+            self.toggle_queue_shuffle()
+        elif btn_id == "btn-stream-repeat":
+            self.cycle_queue_repeat()
+        elif btn_id == "btn-queue-remove":
+            self.remove_selected_queue_entry()
+        elif btn_id == "btn-queue-clear":
+            self.clear_queue()
         elif btn_id == "btn-stream-lyrics-toggle":
             self._toggle_stream_lyrics_expanded()
         elif btn_id == "btn-library-scan":
@@ -610,14 +890,32 @@ class OpenAudioApp(
             self.play_selected_library_track()
         elif btn_id == "btn-library-favorite":
             self.toggle_selected_library_favorite()
+        elif btn_id == "btn-library-queue":
+            self.queue_selected_library_track()
         elif btn_id == "btn-library-repair":
             self.repair_selected_metadata()
-        elif btn_id == "btn-library-playlists":
-            self.toggle_library_playlists()
         elif btn_id == "btn-library-playlist-create":
             self.create_library_playlist()
         elif btn_id == "btn-library-playlist-add":
             self.add_selected_to_playlist()
+        elif btn_id in ("lib-tab-songs", "lib-tab-playlists", "lib-tab-artists"):
+            self.switch_library_tab(btn_id.removeprefix("lib-tab-"))
+        elif btn_id == "btn-playlist-play":
+            self.play_selected_playlist()
+        elif btn_id == "btn-playlist-queue":
+            self.queue_selected_playlist()
+        elif btn_id == "btn-playlist-remove-track":
+            self.remove_selected_playlist_track()
+        elif btn_id == "btn-playlist-rename":
+            self.rename_selected_playlist()
+        elif btn_id == "btn-playlist-delete":
+            self.delete_selected_playlist()
+        elif btn_id == "btn-artist-play":
+            self.play_selected_artist()
+        elif btn_id == "btn-artist-queue":
+            self.queue_selected_artist()
+        elif btn_id == "btn-artist-play-track":
+            self.play_selected_artist_track()
 
         elif btn_id.startswith("fmt-"):
             fmt = btn_id.replace("fmt-", "")
@@ -745,6 +1043,8 @@ class OpenAudioApp(
                 self.start_stream()
         elif event.input.id == "library-search-input":
             self.refresh_library_table(event.value.strip())
+        elif event.input.id == "library-playlist-search":
+            self._refresh_library_playlists(event.value.strip())
 
     def on_unmount(self) -> None:
         self.stop_stream(update_ui=False)
@@ -778,6 +1078,8 @@ class OpenAudioApp(
                 self._set_search_status("TYPE AT LEAST 2 CHARACTERS", "idle")
         elif event.input.id == "library-search-input":
             self.refresh_library_table(event.value.strip())
+        elif event.input.id == "library-playlist-search":
+            self._refresh_library_playlists(event.value.strip())
 
 def run_interactive_tui() -> None:
     app = OpenAudioApp()

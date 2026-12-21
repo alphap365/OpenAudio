@@ -9,9 +9,11 @@ from textual import work
 from textual.widgets import DataTable, Input, Label
 
 from openaudio.core.library import LibraryItem
-from openaudio.core.models import PlaylistInfo
+from openaudio.core.models import PlaylistInfo, TrackMetadata
 from openaudio.core.pipeline import DownloadPipeline
 from openaudio.utils.formatting import format_duration
+
+from .queue import QueueEntry
 
 if TYPE_CHECKING:
     from .app import OpenAudioApp
@@ -178,9 +180,55 @@ class SearchTabMixin:
             )
 
     def on_data_table_row_selected(self: "OpenAudioApp", event: DataTable.RowSelected) -> None:
-        if event.data_table.id != "search-data-table":
+        table_id = event.data_table.id
+        row = event.data_table.cursor_row
+        if table_id == "search-data-table":
+            self._set_search_status("SELECTED - USE AN ACTION BUTTON", "idle")
+        elif table_id == "stream-queue-table":
+            if row is not None:
+                self._play_queue_row(row)
+        elif table_id == "library-playlists-table":
+            if row is not None:
+                self._handle_playlist_row_selected(row)
+        elif table_id == "library-artists-table":
+            if row is not None:
+                self._handle_artist_row_selected(row)
+        elif table_id == "library-artist-tracks-table":
+            if row is not None:
+                self._handle_artist_track_row_selected(row)
+
+    def on_data_table_row_highlighted(
+        self: "OpenAudioApp", event: DataTable.RowHighlighted
+    ) -> None:
+        row = event.data_table.cursor_row
+        if row is None:
             return
-        self._set_search_status("SELECTED - USE AN ACTION BUTTON", "idle")
+        if event.data_table.id == "library-artists-table":
+            self._handle_artist_row_highlighted(row)
+        elif event.data_table.id == "library-playlists-table":
+            self._handle_playlist_row_highlighted(row)
+
+    def _entry_from_search_result(self: "OpenAudioApp", result: dict) -> QueueEntry:
+        library_item = result.get("library_item")
+        if isinstance(library_item, LibraryItem):
+            return self._entry_from_library_item(library_item)
+        track = result.get("track")
+        if isinstance(track, TrackMetadata):
+            return QueueEntry(track=track)
+        url = result.get("url")
+        artist = str(result.get("artist") or "").strip()
+        metadata = TrackMetadata(
+            title=str(result.get("title") or url or "Unknown title"),
+            artists=[artist] if artist else [],
+            source_url=str(url) if url else None,
+            source_provider=str(result.get("source") or "search").lower(),
+        )
+        return QueueEntry(track=metadata, query=str(url) if url else None)
+
+    def _entries_from_search_results(
+        self: "OpenAudioApp", results: List[dict]
+    ) -> List[QueueEntry]:
+        return [self._entry_from_search_result(result) for result in results]
 
     def stream_selected_search_track(self: "OpenAudioApp") -> None:
         table = self.query_one("#search-data-table", DataTable)
@@ -194,24 +242,9 @@ class SearchTabMixin:
             self._set_search_status("Select a track to stream", "error")
             return
 
-        track_data = self.search_results_cache[cursor_row]
-        library_item = track_data.get("library_item")
-        if library_item is not None:
-            self._play_library_item(library_item)
-            return
-
-        track = track_data.get("track")
-        url = track_data.get("url")
+        entries = self._entries_from_search_results(self.search_results_cache)
         self.action_switch_tab("stream")
-        if track is not None:
-            query = f"{track.artist_str} - {track.title}"
-            self.query_one("#stream-track-input", Input).value = query
-            self.start_stream(track=track)
-        elif url:
-            self.query_one("#stream-track-input", Input).value = str(url)
-            self.start_stream()
-        else:
-            self._set_stream_status("Selected result has no playable source", "error")
+        self.play_entries(entries, cursor_row, "Search results")
 
     def download_selected_search_track(self: "OpenAudioApp") -> None:
         table = self.query_one("#search-data-table", DataTable)

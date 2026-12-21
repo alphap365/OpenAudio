@@ -11,7 +11,7 @@ from textual.events import Click, MouseDown
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widget import Widget
-from textual.widgets import Button, Static
+from textual.widgets import Button, Input, Label, Static
 from textual_image.widget import Image as _AutoImage
 
 
@@ -192,6 +192,129 @@ class FilenameConflictScreen(ActionDialog):
             actions=actions,
             cancel_value="skip",
         )
+
+
+class PlaylistNameDialog(ModalScreen[Optional[str]]):
+    """Modal prompt that asks for a playlist name."""
+
+    CSS = """
+    .playlist-dialog-screen {
+        align: center middle;
+        background: #000000 80%;
+    }
+
+    .action-dialog {
+        width: 70;
+        max-width: 90%;
+        height: auto;
+        border: solid #ffffff;
+        background: #000000;
+        padding: 1 2;
+    }
+
+    .dialog-title {
+        width: 100%;
+        text-style: bold;
+        text-align: center;
+        margin-bottom: 1;
+    }
+
+    .dialog-input {
+        width: 100%;
+        border: solid #333333;
+        background: #000000;
+        color: #ffffff;
+        margin-bottom: 1;
+    }
+
+    .dialog-input:focus {
+        border: solid #ffffff;
+        background: #0a0a0a;
+    }
+
+    .dialog-error {
+        width: 100%;
+        text-align: center;
+        color: #f87171;
+        margin-bottom: 1;
+    }
+
+    .dialog-actions {
+        align: center middle;
+        width: 100%;
+        height: 3;
+    }
+
+    .dialog-action-button {
+        width: 1fr;
+        min-width: 12;
+        margin: 0 1;
+    }
+    """
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
+
+    def __init__(
+        self,
+        *,
+        title: str = "Name of the Playlist",
+        initial: str = "",
+        confirm_label: str = "Create",
+    ) -> None:
+        super().__init__(classes="playlist-dialog-screen")
+        self.title_text = title
+        self.initial = initial
+        self.confirm_label = confirm_label
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="action-dialog"):
+            yield Static(Text(self.title_text), classes="dialog-title")
+            yield Input(
+                value=self.initial,
+                placeholder="Playlist name",
+                id="playlist-name-input",
+                classes="dialog-input",
+            )
+            error = Label("", id="playlist-name-error", classes="dialog-error")
+            error.display = False
+            yield error
+            with Horizontal(classes="dialog-actions"):
+                yield Button(
+                    "CANCEL",
+                    id="dialog-action-1",
+                    classes="dialog-action-button",
+                )
+                yield Button(
+                    self.confirm_label.upper(),
+                    id="dialog-action-0",
+                    classes="dialog-action-button",
+                )
+
+    def on_mount(self) -> None:
+        self.query_one("#playlist-name-input", Input).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "dialog-action-1":
+            self.dismiss(None)
+        elif event.button.id == "dialog-action-0":
+            self._submit()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self._submit()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def _submit(self) -> None:
+        name = self.query_one("#playlist-name-input", Input).value.strip()
+        if not name:
+            error = self.query_one("#playlist-name-error", Label)
+            error.update("PLAYLIST NAME CANNOT BE EMPTY")
+            error.display = True
+            return
+        self.dismiss(name)
+
 
 # textual-image's auto-selecting image widget: Sixel or the Kitty/iTerm
 # graphics protocol where the terminal supports it (full-resolution pixels),

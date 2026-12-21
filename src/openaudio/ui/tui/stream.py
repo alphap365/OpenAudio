@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from bisect import bisect_right
 from pathlib import Path
+from urllib.parse import unquote, urlparse
+from urllib.request import url2pathname
 
 from PIL import Image as PILImage
 from rich.text import Text
 from textual import work
 from textual.containers import VerticalScroll
-from textual.widgets import Button, Input, Label
+from textual.widgets import Button, DataTable, Input, Label
 
 from openaudio.core.lyrics import LyricsFetcher
 from openaudio.core.models import TrackMetadata, is_missing_album
@@ -28,6 +30,7 @@ from .artwork import (
     fetch_cover_bytes,
     placeholder_cover,
 )
+from .queue import QueueEntry
 from .widgets import AlbumArt, LyricLine, SeekBar
 
 if TYPE_CHECKING:
@@ -44,6 +47,77 @@ class StreamTabMixin:
         label.add_class(f"stream-status-{tone}")
         label.update(message)
 
+    def _set_stream_play_pause_button(
+        self: "OpenAudioApp", label: str, *, disabled: bool
+    ) -> None:
+        button = self.query_one("#btn-stream-play-pause", Button)
+        button.label = label
+        button.disabled = disabled
+
+    def _set_stream_stop_button(
+        self: "OpenAudioApp", label: str, *, visible: bool
+    ) -> None:
+        button = self.query_one("#btn-stream-stop", Button)
+        button.label = label
+        button.disabled = not visible
+        button.set_class(not visible, "hidden")
+
+    def _reset_stream_visuals(self: "OpenAudioApp") -> None:
+        self._reset_stream_artwork()
+        self._reset_stream_lyrics()
+        self.query_one("#stream-time-label", Label).update("00:00 / 00:00")
+        seek_bar = self.query_one("#stream-seek-bar", SeekBar)
+        seek_bar.update_playback(0, 0)
+        seek_bar.disabled = True
+
+    @staticmethod
+    def _parse_local_file_input(query: str) -> Optional[Path]:
+        if not query.lower().startswith("file://"):
+            return None
+        parsed = urlparse(query)
+        if parsed.scheme.lower() != "file":
+            return None
+        raw_path = url2pathname(unquote(parsed.path))
+        if parsed.netloc and parsed.netloc.lower() not in ("", "localhost"):
+            raw_path = f"//{parsed.netloc}{raw_path}"
+        if not raw_path:
+            return None
+        return Path(raw_path)
+
+    def _local_track_metadata(self: "OpenAudioApp", path: Path) -> TrackMetadata:
+        try:
+            item = self._get_library().find_track_by_path(path)
+            if item is not None:
+                return item.metadata
+        except Exception:
+            pass
+        try:
+            from openaudio.core.library import _read_local_metadata
+
+            metadata, _, _ = _read_local_metadata(path)
+            return metadata
+        except Exception:
+            return TrackMetadata(
+                title=path.stem or path.name,
+                source_provider="local",
+            )
+
+    def _start_local_input(self: "OpenAudioApp", path: Path) -> None:
+        if not path.is_file():
+            self._set_stream_status(f"LOCAL AUDIO FILE NOT FOUND: {path}", "error")
+            return
+        track = self._local_track_metadata(path)
+        preserve_queue = self._stream_from_queue
+        self._stream_from_queue = False
+        if not preserve_queue:
+            self.playback_queue.set_entries(
+                [QueueEntry(track=track, path=path)],
+                0,
+                "Local file",
+            )
+            self._refresh_stream_queue_ui()
+        self.start_local_stream(path, track)
+
     def start_stream(self: "OpenAudioApp", track: Optional[TrackMetadata] = None) -> None:
         if self.is_stream_loading:
             self._set_stream_status("A track is already being prepared", "busy")
@@ -53,7 +127,14 @@ class StreamTabMixin:
         if not track and not query:
             self._set_stream_status("Enter a song query or track URL", "error")
             return
+        if not track:
+            local_path = self._parse_local_file_input(query)
+            if local_path is not None:
+                self._start_local_input(local_path)
+                return
 
+        preserve_queue = self._stream_from_queue
+        self._stream_from_queue = False
         if self.stream_session is not None:
             self.stop_stream(update_ui=False)
         self._reset_stream_lyrics()
@@ -62,12 +143,16 @@ class StreamTabMixin:
         self._stream_generation += 1
         generation = self._stream_generation
         self.is_stream_loading = True
+        self._queue_failure_streak = 0
+        if track is None and not preserve_queue:
+            self.playback_queue.clear()
+            self._refresh_stream_queue_ui()
         self._set_stream_status("RESOLVING TRACK AND STARTING PLAYER...", "busy")
-        self.query_one("#btn-stream-play", Button).disabled = True
-        self.query_one("#btn-stream-pause", Button).disabled = True
-        self.query_one("#btn-stream-stop", Button).disabled = False
+        self._set_stream_play_pause_button("PLAY", disabled=True)
+        self._set_stream_stop_button("CANCEL", visible=True)
         self.query_one("#stream-seek-bar", SeekBar).disabled = True
-        self.run_stream_worker(query, generation, track)
+        self._refresh_stream_queue_ui()
+        self.run_stream_worker(query, generation, track, preserve_queue)
 
     def start_local_stream(
         self: "OpenAudioApp", path: Path, track: TrackMetadata
@@ -87,10 +172,10 @@ class StreamTabMixin:
         self.is_stream_loading = True
         self.query_one("#stream-track-input", Input).value = str(path)
         self._set_stream_status("OPENING LOCAL TRACK...", "busy")
-        self.query_one("#btn-stream-play", Button).disabled = True
-        self.query_one("#btn-stream-pause", Button).disabled = True
-        self.query_one("#btn-stream-stop", Button).disabled = False
+        self._set_stream_play_pause_button("PLAY", disabled=True)
+        self._set_stream_stop_button("CANCEL", visible=True)
         self.query_one("#stream-seek-bar", SeekBar).disabled = True
+        self._refresh_stream_queue_ui()
         self.run_local_stream_worker(path, track, generation)
 
     @work(thread=True)
@@ -116,10 +201,16 @@ class StreamTabMixin:
 
     @work(thread=True)
     def run_stream_worker(
-        self: "OpenAudioApp", query: str, generation: int, track: Optional[TrackMetadata] = None
+        self: "OpenAudioApp",
+        query: str,
+        generation: int,
+        track: Optional[TrackMetadata] = None,
+        preserve_queue: bool = False,
     ) -> None:
         session: Optional[VLCStreamSession] = None
         try:
+            queue_tracks: Optional[List[TrackMetadata]] = None
+            queue_source = "Direct input"
             if track is None:
                 playlist = DownloadPipeline.resolve_input(
                     query,
@@ -127,11 +218,17 @@ class StreamTabMixin:
                     spotify_client_secret=self.config.get("spotify_client_secret", ""),
                     search_source=self.active_search_source,
                 )
-                if len(playlist.tracks) != 1:
-                    raise RuntimeError(
-                        "The Stream tab currently supports one track at a time."
-                    )
-                track = playlist.tracks[0]
+                if not playlist.tracks:
+                    raise RuntimeError("No playable tracks were found for that input.")
+                queue_tracks = list(playlist.tracks)
+                queue_source = (
+                    f"Direct input · {playlist.title}"
+                    if playlist.title
+                    else "Direct input"
+                )
+                track = queue_tracks[0]
+                if preserve_queue:
+                    queue_tracks = None
 
             session = AudioStreamer.open_session(track)
             session.play()
@@ -141,7 +238,13 @@ class StreamTabMixin:
                 return
 
             self.app.call_from_thread(
-                self._on_stream_ready, session, track, generation
+                self._on_stream_ready,
+                session,
+                track,
+                generation,
+                None,
+                queue_tracks,
+                queue_source,
             )
             session = None
         except Exception as exc:
@@ -157,6 +260,8 @@ class StreamTabMixin:
         track: TrackMetadata,
         generation: int,
         path: Path | None = None,
+        queue_tracks: Optional[List[TrackMetadata]] = None,
+        queue_source: str = "Direct input",
     ) -> None:
         if generation != self._stream_generation:
             session.close()
@@ -164,7 +269,20 @@ class StreamTabMixin:
 
         self.stream_session = session
         self.is_stream_loading = False
+        self._queue_failure_streak = 0
         self._remember_current_track(track, path)
+        if queue_tracks is not None:
+            self.playback_queue.set_entries(
+                [QueueEntry(track=item) for item in queue_tracks],
+                0,
+                queue_source,
+            )
+        elif self.playback_queue.current is None:
+            self.playback_queue.set_entries(
+                [QueueEntry(track=track, path=path)],
+                0,
+                "Direct input",
+            )
         self.query_one("#stream-header", Label).update("NOW PLAYING")
         album = "" if is_missing_album(track.album) else str(track.album).strip()
         provider = str(track.source_provider or "").strip()
@@ -182,10 +300,8 @@ class StreamTabMixin:
         )
         self._set_stream_meta_label("#stream-artist-label", track.artist_str)
         self._set_stream_meta_label("#stream-album-label", meta)
-        self.query_one("#btn-stream-play", Button).disabled = False
-        self.query_one("#btn-stream-pause", Button).disabled = False
-        self.query_one("#btn-stream-pause", Button).label = "PAUSE"
-        self.query_one("#btn-stream-stop", Button).disabled = False
+        self._set_stream_play_pause_button("PAUSE", disabled=False)
+        self._set_stream_stop_button("STOP", visible=True)
         seek_bar = self.query_one("#stream-seek-bar", SeekBar)
         seek_bar.disabled = False
         self._set_stream_status("PLAYING", "ok")
@@ -198,6 +314,7 @@ class StreamTabMixin:
         self.load_stream_artwork(track, generation, columns, rows, path)
         if self.fetch_lyrics:
             self.load_stream_lyrics(track, generation)
+        self._refresh_stream_queue_ui()
 
     def _stream_artwork_size(self: "OpenAudioApp") -> Tuple[int, int]:
         width = self.size.width or 80
@@ -405,7 +522,10 @@ class StreamTabMixin:
         preview.append(current_text, style="bold #ffffff")
         preview.append("\n")
         preview.append(next_text, style="dim #5c5c5c")
-        self.query_one("#stream-lyrics-preview", Label).update(preview)
+        try:
+            self.query_one("#stream-lyrics-preview", Label).update(preview)
+        except Exception:
+            return
 
         widgets = self._stream_lyric_widgets
         if widgets:
@@ -489,31 +609,64 @@ class StreamTabMixin:
         full.remove_children()
         self.call_after_refresh(self._scroll_stream_card_to_top)
 
+    def _detach_stream_session(self: "OpenAudioApp") -> Optional[Exception]:
+        session = self.stream_session
+        self.stream_session = None
+        if self._stream_timer is not None:
+            self._stream_timer.stop()
+            self._stream_timer = None
+        if session is None:
+            return None
+        try:
+            session.close()
+        except Exception as exc:
+            return exc
+        return None
+
     def _on_stream_error(self: "OpenAudioApp", message: str, generation: int) -> None:
         if generation != self._stream_generation:
             return
         self.is_stream_loading = False
-        self.query_one("#btn-stream-play", Button).disabled = False
-        self.query_one("#btn-stream-pause", Button).disabled = True
-        self.query_one("#btn-stream-stop", Button).disabled = True
-        self.query_one("#stream-seek-bar", SeekBar).disabled = True
-        self.query_one("#stream-header", Label).update("STREAM")
+        close_error = self._detach_stream_session()
+        if close_error is not None:
+            message = f"{message}: {close_error}"
+        self._queue_failure_streak += 1
+        current = self.playback_queue.index
+        next_index = self.playback_queue.next_index(auto=True)
+        if (
+            next_index is not None
+            and next_index != current
+            and self._queue_failure_streak < max(1, len(self.playback_queue.entries))
+        ):
+            self.playback_queue.index = next_index
+            self._refresh_stream_queue_ui()
+            self._start_queue_entry(next_index)
+            return
+        self._set_stream_play_pause_button("PLAY", disabled=False)
+        self._set_stream_stop_button("STOP", visible=False)
+        self._reset_stream_visuals()
+        self._refresh_stream_queue_ui()
         self._set_stream_status(f"ERROR: {message}", "error")
+
+    def toggle_stream_playback(self: "OpenAudioApp") -> None:
+        if self.stream_session is None:
+            self.start_stream()
+            return
+        self.toggle_stream_pause()
 
     def toggle_stream_pause(self: "OpenAudioApp") -> None:
         session = self.stream_session
         if session is None:
             return
 
-        pause_button = self.query_one("#btn-stream-pause", Button)
         try:
             if session.state == session.vlc.State.Paused:
                 session.resume()
-                pause_button.label = "PAUSE"
+                self._set_stream_play_pause_button("PAUSE", disabled=False)
                 self._set_stream_status("PLAYING", "ok")
             else:
                 session.pause()
-                pause_button.label = "RESUME"
+                self._set_stream_play_pause_button("RESUME", disabled=False)
                 self._set_stream_status("PAUSED", "idle")
         except Exception as exc:
             self._set_stream_status(f"PLAYER ERROR: {exc}", "error")
@@ -557,11 +710,10 @@ class StreamTabMixin:
                 close_error = exc
 
         if update_ui:
-            self.query_one("#btn-stream-play", Button).disabled = False
-            self.query_one("#btn-stream-pause", Button).disabled = True
-            self.query_one("#btn-stream-stop", Button).disabled = True
-            self.query_one("#stream-seek-bar", SeekBar).disabled = True
-            self._reset_stream_lyrics()
+            self._set_stream_play_pause_button("PLAY", disabled=False)
+            self._set_stream_stop_button("STOP", visible=False)
+            self._reset_stream_visuals()
+            self._refresh_stream_queue_ui()
             if close_error:
                 self._set_stream_status(f"STOP ERROR: {close_error}", "error")
             else:
@@ -575,38 +727,39 @@ class StreamTabMixin:
         session = self.stream_session
         if session is None:
             return
+        try:
+            time_label = self.query_one("#stream-time-label", Label)
+            seek_bar = self.query_one("#stream-seek-bar", SeekBar)
+        except Exception:
+            return
 
         try:
             state = session.state
         except Exception as exc:
-            self._finish_stream(f"PLAYER ERROR: {exc}", "error")
+            self._on_stream_error(f"PLAYER ERROR: {exc}", self._stream_generation)
             return
         if state == session.vlc.State.Ended:
-            self._finish_stream("PLAYBACK FINISHED", "ok")
+            self._auto_advance_stream()
             return
         if state == session.vlc.State.Error:
-            self._finish_stream("VLC REPORTED A PLAYBACK ERROR", "error")
+            self._on_stream_error(
+                "VLC REPORTED A PLAYBACK ERROR", self._stream_generation
+            )
             return
 
         current_ms = session.current_time_ms
         duration_ms = session.duration_ms
-        self.query_one("#stream-time-label", Label).update(
+        time_label.update(
             f"{format_duration(current_ms / 1000)} / "
             f"{format_duration(duration_ms / 1000) if duration_ms else '--:--'}"
         )
-        if duration_ms:
-            self.query_one("#stream-seek-bar", SeekBar).update_playback(
-                current_ms, duration_ms
-            )
-        else:
-            self.query_one("#stream-seek-bar", SeekBar).update_playback(
-                current_ms, 0
-            )
+        seek_bar.update_playback(current_ms, duration_ms or 0)
         self._refresh_stream_lyrics(current_ms / 1000)
 
     def _finish_stream(self: "OpenAudioApp", message: str, tone: str) -> None:
         session = self.stream_session
         self.stream_session = None
+        self.is_stream_loading = False
         self._stream_generation += 1
         if self._stream_timer is not None:
             self._stream_timer.stop()
@@ -617,10 +770,233 @@ class StreamTabMixin:
             except Exception as exc:
                 message = f"{message}: {exc}"
                 tone = "error"
-        self.query_one("#btn-stream-play", Button).disabled = False
-        self.query_one("#btn-stream-pause", Button).disabled = True
-        self.query_one("#btn-stream-stop", Button).disabled = True
-        self.query_one("#stream-seek-bar", SeekBar).disabled = True
-        self._reset_stream_lyrics()
+        self._set_stream_play_pause_button("PLAY", disabled=False)
+        self._set_stream_stop_button("STOP", visible=False)
+        self._reset_stream_visuals()
+        self._refresh_stream_queue_ui()
         self._set_stream_status(message, tone)
+
+    def _auto_advance_stream(self: "OpenAudioApp") -> None:
+        next_index = self.playback_queue.next_index(auto=True)
+        if next_index is None:
+            self._finish_stream("PLAYBACK FINISHED", "ok")
+            return
+        close_error = self._detach_stream_session()
+        if close_error is not None:
+            logger.warning("Could not close finished stream: %s", close_error)
+        self._start_queue_entry(next_index)
+
+    def _start_queue_entry(self: "OpenAudioApp", index: int) -> None:
+        queue = self.playback_queue
+        if not 0 <= index < len(queue.entries):
+            return
+        queue.index = index
+        entry = queue.entries[index]
+        self._refresh_stream_queue_ui()
+        if entry.path is not None:
+            if entry.path.is_file():
+                self.start_local_stream(entry.path, entry.track)
+            else:
+                self._on_stream_error(
+                    f"Local audio file not found: {entry.path}",
+                    self._stream_generation,
+                )
+            return
+        input_widget = self.query_one("#stream-track-input", Input)
+        if entry.query:
+            input_widget.value = entry.query
+            self._stream_from_queue = True
+            try:
+                self.start_stream()
+            finally:
+                self._stream_from_queue = False
+            return
+        input_widget.value = (
+            entry.track.source_url
+            or f"{entry.track.artist_str} - {entry.track.title}"
+        )
+        self.start_stream(track=entry.track)
+
+    def play_entries(
+        self: "OpenAudioApp",
+        entries: List[QueueEntry],
+        start_index: int = 0,
+        source_label: str = "",
+    ) -> None:
+        if not entries:
+            self._set_stream_status("NOTHING TO PLAY", "error")
+            return
+        if self.is_stream_loading:
+            self._set_stream_status("A track is already being prepared", "busy")
+            return
+        self.playback_queue.set_entries(entries, start_index, source_label)
+        self._queue_failure_streak = 0
+        self._refresh_stream_queue_ui()
+        self._start_queue_entry(self.playback_queue.index)
+
+    def enqueue_entries(
+        self: "OpenAudioApp",
+        entries: List[QueueEntry],
+        source_label: str | None = None,
+    ) -> int:
+        if not entries:
+            return 0
+        if not self.playback_queue.entries and source_label:
+            self.playback_queue.source_label = source_label
+        self.playback_queue.append(entries)
+        self._refresh_stream_queue_ui()
+        count = len(entries)
+        noun = "TRACK" if count == 1 else "TRACKS"
+        self._set_stream_status(f"ADDED {count} {noun} TO QUEUE", "ok")
+        return count
+
+    def next_track(self: "OpenAudioApp") -> None:
+        if not self.playback_queue.entries:
+            self._set_stream_status("QUEUE IS EMPTY", "idle")
+            return
+        if self.is_stream_loading:
+            self._set_stream_status("A track is already being prepared", "busy")
+            return
+        next_index = self.playback_queue.next_index(auto=False)
+        if next_index is None:
+            self._set_stream_status("END OF QUEUE", "idle")
+            return
+        self._start_queue_entry(next_index)
+
+    def previous_track(self: "OpenAudioApp") -> None:
+        if not self.playback_queue.entries:
+            self._set_stream_status("QUEUE IS EMPTY", "idle")
+            return
+        if self.is_stream_loading:
+            self._set_stream_status("A track is already being prepared", "busy")
+            return
+        previous_index = self.playback_queue.previous_index()
+        if previous_index is None:
+            if self.playback_queue.index >= 0:
+                previous_index = self.playback_queue.index
+            else:
+                previous_index = self.playback_queue.next_index(auto=False)
+        if previous_index is None:
+            self._set_stream_status("START OF QUEUE", "idle")
+            return
+        self._start_queue_entry(previous_index)
+
+    def action_stream_previous(self: "OpenAudioApp") -> None:
+        self.previous_track()
+
+    def action_stream_next(self: "OpenAudioApp") -> None:
+        self.next_track()
+
+    def toggle_stream_queue_panel(self: "OpenAudioApp") -> None:
+        panel = self.query_one("#stream-queue-panel")
+        if panel.has_class("hidden"):
+            self._queue_panel_open = True
+        else:
+            self._queue_panel_open = False
+        self._update_compact_layout(self.size.width)
+
+    def toggle_queue_shuffle(self: "OpenAudioApp") -> None:
+        enabled = self.playback_queue.toggle_shuffle()
+        self._refresh_stream_queue_ui()
+        self._set_stream_status(
+            f"SHUFFLE {'ON' if enabled else 'OFF'}", "ok" if enabled else "idle"
+        )
+
+    def cycle_queue_repeat(self: "OpenAudioApp") -> None:
+        mode = self.playback_queue.cycle_repeat()
+        self._refresh_stream_queue_ui()
+        self._set_stream_status(f"REPEAT {mode.upper()}", "ok" if mode != "off" else "idle")
+
+    def _selected_queue_index(self: "OpenAudioApp") -> Optional[int]:
+        table = self.query_one("#stream-queue-table", DataTable)
+        row = table.cursor_row
+        if row is None or not 0 <= row < len(self.playback_queue.entries):
+            return None
+        return row
+
+    def _play_queue_row(self: "OpenAudioApp", row: int) -> None:
+        if not 0 <= row < len(self.playback_queue.entries):
+            return
+        if self.is_stream_loading:
+            self._set_stream_status("A track is already being prepared", "busy")
+            return
+        self._start_queue_entry(row)
+
+    def remove_selected_queue_entry(self: "OpenAudioApp") -> None:
+        index = self._selected_queue_index()
+        if index is None:
+            self._set_stream_status("SELECT A QUEUE TRACK FIRST", "error")
+            return
+        was_current = index == self.playback_queue.index
+        if was_current:
+            self.stop_stream(update_ui=True)
+        self.playback_queue.remove(index)
+        if was_current and self.playback_queue.index >= 0:
+            self._refresh_stream_queue_ui()
+            self._start_queue_entry(self.playback_queue.index)
+            return
+        if was_current:
+            self._reset_stream_artwork()
+            self._refresh_stream_queue_ui()
+            self._set_stream_status("QUEUE EMPTY", "idle")
+            return
+        self._refresh_stream_queue_ui()
+        self._set_stream_status("REMOVED FROM QUEUE", "idle")
+
+    def clear_queue(self: "OpenAudioApp") -> None:
+        had_entries = bool(self.playback_queue.entries) or (
+            self.stream_session is not None
+        )
+        self.stop_stream(update_ui=True)
+        self.playback_queue.clear()
+        self._reset_stream_artwork()
+        self._refresh_stream_queue_ui()
+        self._set_stream_status(
+            "QUEUE CLEARED" if had_entries else "QUEUE IS EMPTY", "idle"
+        )
+
+    def _refresh_stream_queue_ui(self: "OpenAudioApp") -> None:
+        try:
+            table = self.query_one("#stream-queue-table", DataTable)
+            source = self.query_one("#stream-queue-source", Label)
+            empty = self.query_one("#stream-queue-empty", Label)
+            shuffle_btn = self.query_one("#btn-stream-shuffle", Button)
+            repeat_btn = self.query_one("#btn-stream-repeat", Button)
+            prev_btn = self.query_one("#btn-stream-prev", Button)
+            next_btn = self.query_one("#btn-stream-next", Button)
+            q_prev_btn = self.query_one("#btn-queue-prev", Button)
+            q_next_btn = self.query_one("#btn-queue-next", Button)
+        except Exception:
+            return
+        queue = self.playback_queue
+        table.clear()
+        if not queue.entries:
+            table.add_class("hidden")
+            empty.remove_class("hidden")
+        else:
+            table.remove_class("hidden")
+            empty.add_class("hidden")
+            for index, entry in enumerate(queue.entries):
+                marker = "▶" if index == queue.index else str(index + 1)
+                duration = (
+                    format_duration(entry.track.duration_seconds)
+                    if entry.track.duration_seconds
+                    else "--:--"
+                )
+                table.add_row(
+                    marker,
+                    entry.track.title or "Unknown title",
+                    entry.track.artist_str,
+                    duration,
+                    key=str(index),
+                )
+        source.update(f"PLAYING FROM: {queue.source_label or '—'}")
+        shuffle_btn.label = f"SHUFFLE: {'ON' if queue.shuffle else 'OFF'}"
+        repeat_btn.label = f"REPEAT: {queue.repeat.upper()}"
+        has_next = queue.next_index(auto=False) is not None
+        has_prev = bool(queue.entries) and queue.index >= 0
+        next_btn.disabled = not has_next
+        prev_btn.disabled = not has_prev
+        q_next_btn.disabled = not has_next
+        q_prev_btn.disabled = not has_prev
 

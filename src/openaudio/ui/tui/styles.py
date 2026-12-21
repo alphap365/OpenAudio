@@ -381,9 +381,10 @@ CSS = """
 
     .library-status {
         width: 100%;
+        height: 1;
         text-align: center;
         color: #8a8a8a;
-        margin: 0 0 1 0;
+        margin: 0;
     }
 
     .library-status-error {
@@ -397,17 +398,7 @@ CSS = """
         max-width: 100;
         height: 1fr;
         min-height: 3;
-        max-height: 16;
-    }
-
-    .library-playlists-open .library-table {
-        max-height: 10;
-    }
-
-    .library-playlists-open .library-search-input,
-    .library-playlists-open .library-action-stack,
-    .library-playlists-open .library-playlist-stack {
-        margin: 0;
+        max-height: 12;
     }
 
     .library-table:focus {
@@ -418,41 +409,105 @@ CSS = """
         margin-bottom: 0;
     }
 
+    .library-subtab-bar {
+        width: 100%;
+        max-width: 78;
+        height: 3;
+        margin: 0 0 1 0;
+        align: center middle;
+    }
+
+    .lib-subtab,
+    .lib-subtab-active {
+        width: auto;
+        min-width: 14;
+        height: 3;
+        margin: 0 1;
+        padding: 0 2;
+        text-style: bold;
+        text-align: center;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .lib-subtab {
+        border: solid #333333;
+        background: #000000;
+        color: #737373;
+    }
+
+    .lib-subtab:hover {
+        border: solid #737373;
+        background: #111111;
+        color: #ffffff;
+    }
+
+    .lib-subtab:focus {
+        border: solid #ffffff;
+        background: #222222;
+        color: #ffffff;
+    }
+
+    .lib-subtab-active {
+        border: solid #ffffff;
+        background: #ffffff;
+        color: #000000;
+    }
+
+    .lib-subtab-active:hover {
+        border: solid #ffffff;
+        background: #d4d4d4;
+        color: #000000;
+    }
+
+    .lib-subtab-active:focus {
+        border: solid #ffffff;
+        background: #ffffff;
+        color: #000000;
+    }
+
     .library-search-input {
-        margin: 1 0;
+        margin: 0 0 1 0;
+    }
+
+    .library-subpane {
+        width: 100%;
+        height: 1fr;
     }
 
     .library-table-container {
-        margin: 0;
+        margin: 0 0 1 0;
+        height: 1fr;
         max-height: 12;
+        min-height: 3;
     }
 
     .library-action-stack {
         width: 100%;
         max-width: 100;
         height: 3;
-        margin: 1 0;
+        margin: 0 0 1 0;
         align: center middle;
     }
 
     .library-action-stack Button {
         width: 1fr;
         min-width: 0;
-        margin: 0 2;
+        margin: 0 1;
         padding: 0 1;
         text-wrap: nowrap;
         text-overflow: ellipsis;
     }
 
-    .library-playlist-stack {
+    .library-playlist-row {
         width: 100%;
         max-width: 78;
-        height: auto;
-        margin: 1 0;
+        height: 3;
+        margin: 0;
         align: center middle;
     }
 
-    .library-playlist-row {
+    .library-playlist-toolbar {
         width: 100%;
         max-width: 78;
         height: 3;
@@ -464,13 +519,55 @@ CSS = """
     .library-playlist-select {
         width: 1fr;
         min-width: 8;
-        margin: 0 2;
+        margin: 0 1;
     }
 
-    .library-playlist-row Button {
+    .library-playlist-row Button,
+    .library-playlist-toolbar Button {
+        width: 12;
+        min-width: 8;
+        margin: 0 1;
+        padding: 0;
+    }
+
+    .library-add-btn {
+        width: 8;
+        min-width: 6;
+    }
+
+    .library-playlist-actions {
+        margin: 0;
+    }
+
+    #library-artists-panel .library-action-stack {
+        margin: 0;
+    }
+
+    .library-playlist-toolbar Button {
         width: 16;
         min-width: 12;
-        margin: 0 2;
+    }
+
+    .library-playlist-actions Button {
+        margin: 0 1;
+        padding: 0;
+    }
+
+    .library-artists-tracks-container {
+        height: 1fr;
+        max-height: 8;
+    }
+
+    #library-artists-panel .library-table-container {
+        max-height: 8;
+    }
+
+    #pane-library {
+        padding: 1 2 1 2;
+    }
+
+    .library-playlists-table-container {
+        max-height: 12;
     }
 
     .search-status {
@@ -519,6 +616,24 @@ CSS = """
         padding: 0;
     }
 
+    .stream-layout {
+        width: 100%;
+        height: 1fr;
+        align: center top;
+    }
+
+    .stream-layout.stream-narrow {
+        layout: vertical;
+    }
+
+    .stream-layout.stream-narrow.stream-queue-open .stream-card {
+        display: none;
+    }
+
+    .stream-layout.stream-narrow.stream-queue-open .stream-queue-panel {
+        margin: 0 0 1 0;
+    }
+
     .stream-card {
         border: solid #333333;
         background: #000000;
@@ -532,6 +647,129 @@ CSS = """
         max-height: 100%;
         margin: 0 0 1 0;
         scrollbar-size-vertical: 1;
+    }
+
+    .stream-header-row {
+        width: 100%;
+        height: 3;
+        margin: 0;
+        align: center middle;
+    }
+
+    .stream-header-label {
+        width: 1fr;
+        height: 1;
+        margin: 0;
+    }
+
+    .stream-queue-toggle {
+        width: 9;
+        min-width: 8;
+        height: 1;
+        min-height: 1;
+        max-height: 1;
+        margin: 0;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: #8a8a8a;
+        text-style: bold;
+    }
+
+    .stream-queue-toggle:hover,
+    .stream-queue-toggle:focus {
+        border: none;
+        background: transparent;
+        color: #ffffff;
+        text-style: bold;
+    }
+
+    .stream-queue-panel {
+        border: solid #333333;
+        background: #000000;
+        padding: 1 2;
+        width: 1fr;
+        max-width: 56;
+        height: 1fr;
+        max-height: 100%;
+        margin: 0 0 1 1;
+        scrollbar-size-vertical: 1;
+    }
+
+    .queue-header-row {
+        width: 100%;
+        height: 1;
+        margin: 0 0 1 0;
+        align: center middle;
+    }
+
+    .queue-header-label {
+        width: 1fr;
+        height: 1;
+        margin: 0;
+        text-align: left;
+    }
+
+    .queue-close-btn {
+        width: 6;
+        min-width: 5;
+        height: 1;
+        min-height: 1;
+        max-height: 1;
+        margin: 0;
+    }
+
+    .queue-source {
+        width: 100%;
+        height: 1;
+        text-align: center;
+        color: #8a8a8a;
+        margin: 0 0 1 0;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .stream-queue-table {
+        border: solid #333333;
+        background: #000000;
+        width: 100%;
+        height: 1fr;
+        min-height: 3;
+        max-height: 12;
+    }
+
+    .stream-queue-table:focus {
+        border: solid #ffffff;
+    }
+
+    .queue-empty {
+        width: 100%;
+        height: auto;
+        min-height: 3;
+        text-align: center;
+        color: #666666;
+        margin: 1 0;
+    }
+
+    .queue-controls {
+        width: 100%;
+        height: 3;
+        margin: 0 0 1 0;
+        align: center middle;
+    }
+
+    .queue-btn {
+        width: 1fr;
+        min-width: 0;
+        margin: 0 1;
+        padding: 0;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .stream-transport .stream-action {
+        min-width: 0;
+        padding: 0;
     }
 
     .stream-input {
