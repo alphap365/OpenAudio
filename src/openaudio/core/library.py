@@ -9,7 +9,7 @@ import logging
 import os
 from pathlib import Path
 import sqlite3
-from typing import Generator, Optional
+from typing import Generator, Optional, TypedDict
 
 from mutagen import File as MutagenFile
 
@@ -46,6 +46,13 @@ class PlaylistRecord:
 
 
 @dataclass(frozen=True)
+class ArtistRecord:
+    name: str
+    track_count: int
+    album_count: int
+
+
+@dataclass(frozen=True)
 class ScanFailure:
     path: Path
     error: str
@@ -63,6 +70,12 @@ class MetadataRepairResult:
     metadata: TrackMetadata
     fields: tuple[str, ...]
     applied: bool
+
+
+class _ArtistAggregate(TypedDict):
+    name: str
+    tracks: int
+    albums: set[str]
 
 
 def _tag_text(tags: object, *keys: str) -> str:
@@ -351,7 +364,7 @@ class MusicLibrary:
         *,
         favorites_only: bool = False,
         include_missing: bool = False,
-        limit: int = 500,
+        limit: Optional[int] = 500,
         offset: int = 0,
     ) -> list[LibraryItem]:
         clauses = []
@@ -366,18 +379,91 @@ class MusicLibrary:
             )
             values.append(query.strip())
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        pagination = ""
+        if limit is not None:
+            pagination = "LIMIT ? OFFSET ?"
+            values.extend(
+                [max(1, min(int(limit), 5000)), max(0, int(offset))]
+            )
         with self._connection() as connection:
             rows = connection.execute(
                 f"SELECT * FROM tracks {where} ORDER BY title COLLATE NOCASE, id "
-                "LIMIT ? OFFSET ?",
-                (*values, max(1, min(int(limit), 5000)), max(0, int(offset))),
+                f"{pagination}",
+                tuple(values),
             ).fetchall()
         return [self._item(row, self.root) for row in rows]
+
+    def list_artists(self) -> list[ArtistRecord]:
+        """Aggregate local and online tracks by credited artist name."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT artists_json, album, album_artist FROM tracks "
+                "WHERE missing = 0"
+            ).fetchall()
+        artists: dict[str, _ArtistAggregate] = {}
+        for row in rows:
+            try:
+                names = [
+                    str(name).strip()
+                    for name in json.loads(row["artists_json"])
+                    if str(name).strip()
+                ]
+            except (TypeError, ValueError):
+                names = []
+            if not names:
+                fallback = str(row["album_artist"] or "").strip()
+                names = [fallback] if fallback else ["Unknown Artist"]
+            album = str(row["album"] or "").strip()
+            seen_for_track: set[str] = set()
+            for name in names:
+                key = name.casefold()
+                if key in seen_for_track:
+                    continue
+                seen_for_track.add(key)
+                record = artists.setdefault(
+                    key,
+                    {"name": name, "tracks": 0, "albums": set()},
+                )
+                record["tracks"] += 1
+                if album:
+                    record["albums"].add(album.casefold())
+        result = [
+            ArtistRecord(
+                name=record["name"],
+                track_count=record["tracks"],
+                album_count=len(record["albums"]),
+            )
+            for record in artists.values()
+        ]
+        result.sort(key=lambda artist: artist.name.casefold())
+        return result
+
+    def tracks_for_artist(self, artist_name: str) -> list[LibraryItem]:
+        target = artist_name.strip().casefold()
+        if not target:
+            return []
+        matches = []
+        for item in self.list_tracks(limit=None):
+            metadata = item.metadata
+            names = [name.strip().casefold() for name in metadata.artists if name.strip()]
+            if not names and metadata.album_artist:
+                names = [metadata.album_artist.strip().casefold()]
+            if target in names:
+                matches.append(item)
+        return matches
 
     def get_track(self, track_id: int) -> Optional[LibraryItem]:
         with self._connection() as connection:
             row = connection.execute(
                 "SELECT * FROM tracks WHERE id = ?", (int(track_id),)
+            ).fetchone()
+        return self._item(row, self.root) if row else None
+
+    def find_track_by_path(self, path: Path | str) -> Optional[LibraryItem]:
+        stored_path = self._stored_path(path)
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM tracks WHERE path = ?", (stored_path,)
             ).fetchone()
         return self._item(row, self.root) if row else None
 
@@ -530,6 +616,35 @@ class MusicLibrary:
                 (clean_name,),
             ).fetchone()
             return int(row["id"])
+
+    def rename_playlist(self, playlist_id: int, new_name: str) -> None:
+        clean_name = new_name.strip()
+        if not clean_name:
+            raise ValueError("Playlist name cannot be empty")
+        with self._connection() as connection:
+            playlist = connection.execute(
+                "SELECT id FROM playlists WHERE id=?", (int(playlist_id),)
+            ).fetchone()
+            if playlist is None:
+                raise LibraryError(f"Playlist {playlist_id} is not in this library")
+            conflict = connection.execute(
+                "SELECT id FROM playlists WHERE name = ? COLLATE NOCASE AND id != ?",
+                (clean_name, int(playlist_id)),
+            ).fetchone()
+            if conflict is not None:
+                raise LibraryError(f"A playlist named '{clean_name}' already exists")
+            connection.execute(
+                "UPDATE playlists SET name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (clean_name, int(playlist_id)),
+            )
+
+    def delete_playlist(self, playlist_id: int) -> None:
+        with self._connection() as connection:
+            cursor = connection.execute(
+                "DELETE FROM playlists WHERE id=?", (int(playlist_id),)
+            )
+            if cursor.rowcount == 0:
+                raise LibraryError(f"Playlist {playlist_id} is not in this library")
 
     def add_to_playlist(self, playlist_id: int, track_id: int) -> bool:
         with self._connection() as connection:
