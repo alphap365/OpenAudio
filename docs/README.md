@@ -2,7 +2,7 @@
 
 - [Changelog](CHANGELOG.md)
 - [Python API](python-api.md)
-- [npm launcher](npm.md)
+- [Bun and npm package launcher](package.md)
 - [Architecture](architecture.md)
 - [Components](components.md)
 - [Termux guide](termux.md)

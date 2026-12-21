@@ -9,7 +9,7 @@ OpenAudio is a Python package under `src/openaudio`. The command-line entry poin
 3. **Metadata enrichment** — `MetadataEnricher` fills blank album, release year, cover art, artist, and duration fields from Spotify when `fill_missing_metadata` is enabled. It never overwrites metadata supplied by the source.
 4. **Candidate matching** — `AudioMatcher` prefers authoritative YouTube URLs and canonical YTMusic recordings, then ranks additional YouTube candidates against the track metadata. Authoritative URLs skip discovery entirely, high-confidence catalog matches skip the yt-dlp fallback, and only low-confidence matches pay for the full fallback search.
 5. **Download and output path** — `Sequencer` chooses a destination path, and `AudioDownloader` uses yt-dlp to retrieve and convert the audio. Audio always comes from YouTube, even when metadata came from Spotify. An optional `archive_file` skips previously downloaded tracks, and `cookie_file` is forwarded to yt-dlp when configured. Multi-track UI downloads can also write an `.m3u8` playlist in the destination folder.
-6. **Streaming path** — `AudioStreamer` ranks YouTube audio candidates, resolves a playable direct URL with yt-dlp, and opens a `VLCStreamSession` through python-vlc. The CLI plays one track to completion; the Stream tab retains the session for pause, stop, and seek controls. When lyrics are enabled, it also retrieves synced lyrics and follows the current line in a compact preview and an expandable full sheet (clicking a sheet line seeks to its timestamp). Cover art is fetched in a worker thread and rendered through textual-image — Sixel or the terminal graphics protocol where supported, half-cell blocks otherwise — with a gradient placeholder when no cover is available.
+6. **Streaming path** - `AudioStreamer` ranks YouTube audio candidates, resolves a playable direct URL with yt-dlp, and opens a `VLCStreamSession` through python-vlc. The CLI plays one track to completion; the Stream tab retains the session for pause, stop, and seek controls and drives a `PlaybackQueue` (`ui/tui/queue.py`) with previous/next, shuffle, repeat, and automatic advancement on track end. Playing from Library or Search replaces the queue with the visible list starting at the selected row, while separate queue actions append entries; failed entries are skipped where possible. When lyrics are enabled, it also retrieves synced lyrics and follows the current line in a compact preview and an expandable full sheet (clicking a sheet line seeks to its timestamp). Cover art is fetched in a worker thread and rendered through textual-image - Sixel or the terminal graphics protocol where supported, half-cell blocks otherwise - with a gradient placeholder when no cover is available.
 7. **Lyrics and tags** — `LyricsFetcher` retrieves lyrics in parallel with the audio download and can save synced lyrics as an `.lrc` file. The same LRC parser drives the Stream tab lyric timer, and `romanize_text` converts non-Latin lyrics to readable Latin when the ROMANIZE setting is on: dedicated converters handle Gurmukhi, Devanagari, Hangul, Arabic/Persian/Urdu, and Hebrew, while `anyascii` covers Cyrillic, Greek, Thai, Chinese, Japanese kanji/kana, and the remaining Indic scripts. `AudioTagger` embeds metadata, artwork, and available lyrics in the output.
 8. **Progress and presentation** — `DownloadProgress` events are passed to the CLI, mobile, or Textual UI through callbacks. Live-search results can also be sent directly to the Stream tab.
 
@@ -25,6 +25,8 @@ Explicit Spotify and YouTube URLs are never rerouted. `DownloadPipeline.search_t
 
 ## Supporting services
 
+- `ui/tui/queue.py` provides the pure playback queue model used by the Stream tab.
+- `core/library.py` stores the SQLite library, favorites, playlists (including the virtual Liked Songs view), and artist aggregations.
 - `core/config.py` loads and saves user settings and builds `DownloadOptions`.
 - `core/models.py` contains track, playlist, download-option, and progress models.
 - `core/spotify.py` provides the shared, thread-safe, throttled Spotify catalog used by search and enrichment.
@@ -40,8 +42,8 @@ The UI consumes the same pipeline and models as the CLI; source resolution and t
 
 The Python CLI is exposed as the `openaudio` console script declared in
 `pyproject.toml`, and as `python -m openaudio` through
-`src/openaudio/__main__.py`. The npm package in `.bun/` is a launcher, not a
+`src/openaudio/__main__.py`. The Bun/npm package in `.bun/` is a launcher, not a
 second implementation: it resolves an installed Python app, can install it with
 `openaudio setup`, and forwards arguments to `python -m openaudio` or the
 console script. The
-[npm launcher guide](npm.md) documents resolution order and publishing.
+[package launcher guide](package.md) documents resolution order and publishing.

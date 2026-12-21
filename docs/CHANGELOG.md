@@ -7,6 +7,47 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Stream tab playback queue with previous/next (`«`/`»` buttons and global
+  `Shift+Left`/`Shift+Right` bindings), shuffle, repeat modes (`off`/`all`/
+  `one`), remove, clear, and automatic advancement through local and online
+  tracks. Playlist/album URLs queue all resolved tracks, failed queue entries
+  are skipped, and Library/Search playback replaces the queue with the visible
+  list starting at the selected row. The queue is driven by a pure
+  `PlaybackQueue` model in `ui/tui/queue.py`.
+- Library sub-tabs for **Songs**, **Playlists**, and **Artists**. **Liked
+  Songs** is a virtual playlist backed by track favorites, custom playlists
+  collapse/expand with `+`/`-` and offer play, queue, rename, delete, and
+  remove-track actions, and the **Artists** view aggregates tracks and albums
+  with play/queue controls.
+- Package launcher `update` / `--update` and `uninstall` / `--uninstall`
+  commands. `update` reinstalls the latest `pyopenaudio` through uv, pipx, or
+  pip; `uninstall` removes it from whichever of those manages the installation.
+  The launcher also accepts long-form aliases (`--setup`, `--doctor`,
+  `--update`, `--uninstall`) for its subcommands, and
+  `setup --install-system-deps` accepts `-y` / `--yes`.
+- Bun is now the suggested package manager for the launcher
+  (`bun add --global`, `bunx`); npm remains fully supported. CI runs the
+  launcher tests on Node.js 18 and 24 in addition to Bun, and the release
+  workflow uses `npm pack` for the npm tarball.
+
+### Changed
+
+- The Stream tab now shows Now Playing beside the Queue panel on wide
+  terminals; narrow terminals toggle between Now Playing and the queue while
+  preserving the existing compact layout.
+
+### Fixed
+
+- The Python CLI now reserves the bare `setup`, `update`, `uninstall`,
+  `doctor`, and `help` words instead of passing them to the search pipeline as
+  song queries. Direct invocations handle `doctor` as diagnostics and `help` as
+  CLI help, while `setup`, `update`, and `uninstall` print launcher guidance;
+  use `--search` to download a song with one of those names.
+- Documentation renamed `docs/npm.md` to `docs/package.md` and now covers both
+  Bun (suggested) and npm installation and development workflows.
+
 ## [1.1.5] - 2026-12-16
 
 ### Added
