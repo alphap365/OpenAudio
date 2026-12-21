@@ -61,8 +61,8 @@ Open-source music aggregator for Spotify, YouTube, YouTube Music, SoundCloud, an
 
 - 🔎 **Unified Search** — search your local library and Spotify/YouTube Music catalogs together; local matches are labeled, and online results can be streamed or downloaded directly.
 - ⬇️ **Download anything** — tracks, albums, and playlists from Spotify, YouTube, YouTube Music, SoundCloud, and Bandcamp in MP3, FLAC, Opus, WAV, or M4A with embedded artwork and tags.
-- 🎵 **Stream tab** — play local or online tracks with cover art, a clickable seek bar, and synced lyrics. Local tracks use embedded cover art when available.
-- 🎼 **Local music library** — scan and play local files, search tags, favorite tracks, create playlists, and add local or online tracks. Use **PLAYLISTS** to reveal the create/add controls. One `.openaudio-library.sqlite3` database in the output folder stores the library and playlists.
+- 🎵 **Stream tab** — play local or online tracks with cover art, a clickable seek bar, synced lyrics, and a serial playback queue with previous/next, shuffle, repeat, remove, and clear controls. Queue a visible Library or Search list, or paste a playlist/album URL to queue its tracks. Local tracks use embedded cover art when available.
+- 🎼 **Local music library** — scan and play local files, search tags, favorite tracks, and manage playlists and artists from **Songs**, **Playlists**, and **Artists** sub-tabs. Liked Songs is a virtual playlist backed by favorites, and custom playlists collapse by default with `+`/`-` toggles. One `.openaudio-library.sqlite3` database in the output folder stores the library and playlists.
 - 🏷️ **Metadata repair** — look up missing tags online and fill only empty fields, preserving existing tags and artwork.
 - ⏯️ **Download controls** — run concurrent downloads, follow active/queued counts, pause/resume the queue, or cancel queued and active downloads.
 - 🎤 **Synced lyrics** — a previous/current/next preview plus an expandable full sheet that follows playback; export `.lrc` files, and transliterate non-Latin lyrics to Latin letters with **ROMANIZE**.
@@ -70,7 +70,7 @@ Open-source music aggregator for Spotify, YouTube, YouTube Music, SoundCloud, an
 - 🗂️ **Download workflow extras** — pass a yt-dlp cookie file, keep a persistent archive to skip already-downloaded tracks, and export multi-track downloads as `.m3u8` playlists.
 - 📦 **Batch downloads** — feed a UTF-8 text file of links/queries, pick an output folder, control overwrites and concurrency.
 - 📱 **Mobile mode** — a compact prompt-based interface for narrow terminals and Termux.
-- 🧭 **npm launcher** — `openaudio setup` verifies Python/FFmpeg and installs the app for you; `openaudio doctor` reports what's missing, with platform-specific fixes.
+- 🧭 **Bun/npm package launcher** — `openaudio setup` verifies Python/FFmpeg and installs the app for you; `openaudio doctor` reports what's missing, with platform-specific fixes.
 - ⚙️ **Persistent settings** — format, bitrate, lyrics, catalog, output path, library indexing, playlist saving, and startup scanning saved between runs.
 
 ---
@@ -117,11 +117,19 @@ and scroll through the gallery.
 OpenAudio requires Python 3.10 or newer and FFmpeg. Pick whichever route
 fits your setup 👇
 
-### 📦 Option 1: npm launcher (easiest)
+### 📦 Option 1: Bun/npm package launcher (easiest)
 
-With Node.js 18 or newer, the npm launcher can install and run the Python app
-for you. It checks for Python 3.10+ and FFmpeg, installs `pyopenaudio` on
-request, and forwards every command to the CLI:
+We suggest downloading and installing [Bun](https://bun.sh/) (see the
+[installation guide](https://bun.sh/docs/installation)), then using it to
+install the launcher:
+
+```bash
+bun add --global @alphap365/openaudio
+openaudio setup
+openaudio
+```
+
+With Node.js 18 or newer, you can use npm instead:
 
 ```bash
 npm install --global @alphap365/openaudio
@@ -129,9 +137,12 @@ openaudio setup
 openaudio
 ```
 
-Run `openaudio doctor` to inspect the detected environment. See the
-[npm launcher guide](docs/npm.md) for prerequisites, launcher commands, and
-publishing details.
+The launcher checks for Python 3.10+ and FFmpeg, installs `pyopenaudio` on
+request, and forwards every command to the CLI. Manage the Python app with
+`openaudio setup`, `openaudio update`, and `openaudio uninstall`; run
+`openaudio doctor` to inspect the detected environment. See the
+[package launcher guide](docs/package.md) for Bun installation, prerequisites,
+all CLI flags, and publishing details.
 
 ### 🐍 Option 2: PyPI with uv
 
@@ -193,10 +204,15 @@ Key shortcuts inside the app:
 | `Ctrl + C` | 🚪 Quit |
 
 In **Search**, local library matches appear alongside online results and are
-labeled **LOCAL**. Select a result and press **STREAM** or **DOWNLOAD**. In
-**Stream**, enter a query or supported track URL and press **PLAY**; use
-**PAUSE** and **STOP** as needed. Playback shows the track's cover art centered
-above its title, artist, and album details —
+labeled **LOCAL**. Select a result and press **STREAM** or **DOWNLOAD**.
+Streaming from Search or Library replaces the queue with the visible list
+starting at the selected row. In **Stream**, enter a query or supported track
+or playlist URL and press **PLAY**; use **PAUSE** and **STOP** as needed. Use
+the **QUEUE** panel for previous/next, shuffle, repeat, remove, and clear
+controls, or press `Shift + Left` / `Shift + Right` anywhere to change tracks.
+The panel sits beside Now Playing on wide terminals and toggles between Now
+Playing and the queue on narrow terminals. Playback shows the track's cover art centered
+above its title, artist, and album details -
 rendered at full resolution on terminals with Sixel or Kitty/iTerm graphics
 support, and as half-cell blocks on other terminals. Click the timeline to
 seek, focus it and press the left/right arrow keys to seek in five-second
@@ -211,10 +227,14 @@ letters by default so they render in any terminal font; turn **ROMANIZE** off in
 Settings to show the original script.
 
 In **Library**, use **SCAN** to index local music in the configured
-output directory. Select a track to play it offline, favorite it, use
-**PLAYLISTS** to reveal create/add controls, or use **FIX TAGS** to look up and
-fill missing tags. The database is kept in the output folder and never deletes
-audio files when
+output directory. The **Songs** sub-tab plays a track or queues the visible
+list, toggles favorites, adds tracks to playlists, and runs **FIX TAGS** to look
+up and fill missing tags. The **Playlists** sub-tab contains **Liked Songs**
+(backed by favorites) plus custom playlists; playlists collapse by default and
+expand with `+`/`-` or Enter, with play, queue, rename, delete, and remove-track
+actions. The **Artists** sub-tab groups tracks by artist with track and album
+counts and can play or queue an artist. The database is kept in the output
+folder and never deletes audio files when
 library entries or playlists are changed. **Download** supports concurrent
 jobs with **PAUSE/RESUME** and **CANCEL** controls.
 
@@ -305,23 +325,25 @@ features remain available.
 |---|---|---|---|
 | `url_or_query` | | Spotify/YouTube URL or song name | Launches interactive app |
 | `--format` | `-f` | Audio format: `mp3`, `flac`, `opus`, `wav`, `m4a` | `mp3` |
-| `--quality` | `-q` | Audio bitrate: `320k`, `256k`, `192k`, `128k`, `best` | `320k` |
+| `--quality`, `--bitrate` | `-q` | Audio bitrate: `320k`, `256k`, `192k`, `128k`, `best` | `320k` |
 | `--output` | `-o` | Destination folder for downloads | `~/Music` |
+| `--concurrency`, `--multi` | `-c` | Number of concurrent downloads (`1`–`5`) | `3` |
 | `--lrc` | | Export synced `.lrc` lyrics file next to audio | `false` |
-| `--no-lyrics` | | Skip fetching and embedding lyrics | `false` |
+| `--no-lyrics` | | Skip fetching and embedding lyrics | Lyrics enabled |
 | `--batch` | | Path to text file with links/queries | `none` |
 | `--search` | | Search query to download best match | `none` |
 | `--stream` | | Play one track directly without downloading it (requires VLC/LibVLC) | `false` |
 | `--search-source` | | Search catalog for typed queries: `auto`, `spotify`, `ytmusic` | `auto` |
-| `--no-fill-metadata` | | Do not fill missing album/year/cover from Spotify | `false` |
+| `--no-fill-metadata` | | Do not fill missing album/year/cover from Spotify | Metadata filling enabled |
 | `--cookie-file` | | Netscape-format `cookies.txt` for yt-dlp authentication/age checks | `none` |
 | `--archive` | | Text archive of downloaded tracks to skip on future runs | `none` |
 | `--m3u` | | Write an `.m3u8` playlist beside multi-track downloads | `false` |
-| `--mobile` | | Simple prompt menu for mobile Termux | Auto-detected |
+| `--mobile`, `--simple` | | Simple prompt menu for mobile Termux | Auto-detected |
 | `--overwrite` | | Force overwrite existing files | `false` |
-| `--interactive`| `-i` | Force full-screen TUI | `false` |
-| `--check` | | Check system dependencies and FFmpeg | |
+| `--interactive`, `--tui` | `-i` | Force full-screen TUI | `false` |
+| `--check`, `--diagnostics` | | Check system dependencies and FFmpeg | |
 | `--version` | `-v` | Print version | |
+| `--help` | `-h` | Show CLI help | |
 
 ---
 
@@ -399,19 +421,19 @@ Installing FFmpeg:
 <details>
 <summary>🐍 Which Python version do I need?</summary>
 
-Python 3.10 or newer. The npm launcher checks this for you during
+Python 3.10 or newer. The package launcher checks this for you during
 `openaudio setup`, and `openaudio doctor` re-checks any time. If you're
 installing manually, point the launcher at a specific interpreter with
-`OPEN_AUDIO_PYTHON` (see the [npm launcher guide](docs/npm.md)).
+`OPEN_AUDIO_PYTHON` (see the [package launcher guide](docs/package.md)).
 
 </details>
 
 <details>
-<summary>📦 What's the difference between the npm, PyPI, and source installs?</summary>
+<summary>📦 What's the difference between the Bun/npm, PyPI, and source installs?</summary>
 
 They all run the same app — only the installer differs:
 
-- **npm** (`@alphap365/openaudio`) is a small Node launcher. `openaudio setup`
+- **Bun/npm** (`@alphap365/openaudio`) is a small Node launcher. `openaudio setup`
   verifies Python 3.10+ and FFmpeg, then installs `pyopenaudio` for you
   (via `uv tool`, with a pip fallback) and forwards every command.
 - **PyPI** (`pyopenaudio`) is the Python package itself, for `uv pip` / `pip` users.
@@ -423,7 +445,7 @@ They all run the same app — only the installer differs:
 <details>
 <summary>🔧 It says FFmpeg or VLC is missing — how do I fix that?</summary>
 
-Run `openaudio doctor` (npm) or `openaudio --check` to see exactly what's
+Run `openaudio doctor` (package launcher) or `openaudio --check` to see exactly what's
 missing. The source setup scripts install both for your platform; manually,
 the [Requirements](#-requirements) section lists the FFmpeg install command
 for each OS. If LibVLC lives outside the system library paths, set
@@ -459,9 +481,11 @@ off to see the original script.
 <details>
 <summary>🎧 Can I stream playlists or albums?</summary>
 
-Not yet — streaming is single-track only, in the Stream tab and
-`--stream`. Playlists and albums download just fine (paste the URL in the
-Download tab or pass it on the command line).
+In the Stream tab, paste a supported playlist or album URL to queue its tracks
+and play through them in order; queueing also works when streaming from
+Search or Library. The `--stream` CLI option remains single-track only.
+Playlists and albums can also be downloaded from the Download tab or command
+line.
 
 </details>
 
@@ -505,7 +529,7 @@ exactly what the source provided.
 ## 📚 Documentation
 
 - [Python API](docs/python-api.md) 🐍
-- [npm launcher](docs/npm.md) 📦
+- [Bun and npm package launcher](docs/package.md) 📦
 - [Termux guide](docs/termux.md) 📱
 - [Architecture](docs/architecture.md) 🏗️
 - [Components](docs/components.md) 🧩
@@ -525,8 +549,8 @@ Install the Python development dependencies with [uv](https://docs.astral.sh/uv/
 uv sync --group dev
 ```
 
-Install [Bun](https://bun.sh/) to work on the launcher, then install the
-workspace from the repository root:
+Install [Bun](https://bun.sh/) and Node.js 18 or newer to work on the launcher.
+Install the workspace from the repository root:
 
 ```bash
 bun install
@@ -541,7 +565,9 @@ Run the checks:
 uv run pytest                        # 🧪 test suite
 uv run ruff check src tests          # 🧹 lint
 uv run ty check                      # 🔍 type check
-bun test                             # 📦 launcher tests
+bun run test:launcher:bun            # 📦 launcher tests with Bun
+bun run test:launcher:node           # 📦 verify Node.js compatibility
+bun run pack:launcher                # 📦 create an npm tarball in dist-npm/
 ```
 
 ---

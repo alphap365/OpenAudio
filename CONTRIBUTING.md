@@ -21,7 +21,7 @@ uv run ruff check src tests
 
 Tests are organized by component under `tests/core`, `tests/ui`, and `tests/utils`; shared fixtures live in `tests/conftest.py`. Add focused tests for behavior changed by a contribution. Keep network-dependent tests out of the default suite; mock external services where practical.
 
-For launcher changes, run `bun install` and `bun test` from the repository root. The version test requires `pyproject.toml`, `src/openaudio/__init__.py`, `.bun/package.json`, and the root `bun.lock` to agree.
+For launcher changes, install Bun and Node.js 18 or newer, then run `bun install` from the repository root. Run `bun run test:launcher:bun` and `bun run test:launcher:node` to check both runtimes. The version test requires `pyproject.toml`, `src/openaudio/__init__.py`, `.bun/package.json`, and the root `bun.lock` to agree.
 
 ## Pull requests
 
