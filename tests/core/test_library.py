@@ -17,7 +17,7 @@ def _track(title: str, *, source_id: str | None = None) -> TrackMetadata:
 
 
 def test_persists_online_playlist_and_local_favorites(tmp_path):
-    root = tmp_path / "Music"
+    root = tmp_path / "library"
     root.mkdir()
     music = MusicLibrary(root)
     playlist_id = music.save_online_playlist(
@@ -46,8 +46,88 @@ def test_persists_online_playlist_and_local_favorites(tmp_path):
     assert reopened.list_tracks(favorites_only=True)[0].path == audio_path
 
 
+def test_playlists_can_be_renamed_and_deleted(tmp_path):
+    music = MusicLibrary(tmp_path)
+    track_id = music.add_track(_track("One", source_id="one"))
+    playlist_id = music.create_playlist("Road Trip")
+    music.add_to_playlist(playlist_id, track_id)
+
+    music.rename_playlist(playlist_id, "Night Drive")
+
+    assert music.list_playlists()[0].name == "Night Drive"
+    assert [item.id for item in music.playlist_tracks(playlist_id)] == [track_id]
+    with pytest.raises(LibraryError, match="already exists"):
+        other_id = music.create_playlist("Other")
+        music.rename_playlist(other_id, "Night Drive")
+    with pytest.raises(ValueError, match="cannot be empty"):
+        music.rename_playlist(playlist_id, "  ")
+
+    music.delete_playlist(playlist_id)
+
+    assert [playlist.name for playlist in music.list_playlists()] == ["Other"]
+    assert music.playlist_tracks(playlist_id) == []
+    with pytest.raises(LibraryError, match="not in this library"):
+        music.delete_playlist(playlist_id)
+
+
+def test_library_lists_unlimited_tracks_and_aggregates_artists(tmp_path):
+    music = MusicLibrary(tmp_path)
+    music.add_track(
+        TrackMetadata(
+            title="One",
+            artists=["Alice", "Bob"],
+            album="Album A",
+            source_id="one",
+            source_provider="spotify",
+        )
+    )
+    music.add_track(
+        TrackMetadata(
+            title="Two",
+            artists=["Alice"],
+            album="Album B",
+            source_id="two",
+            source_provider="spotify",
+        )
+    )
+    music.add_track(
+        TrackMetadata(
+            title="Three",
+            artists=["Alice", "Alice"],
+            album="Album B",
+            source_id="three",
+            source_provider="spotify",
+        )
+    )
+    music.add_track(
+        TrackMetadata(
+            title="Four",
+            artists=[],
+            album="Album C",
+            album_artist="Carol",
+            source_id="four",
+            source_provider="spotify",
+        )
+    )
+
+    assert len(music.list_tracks(limit=None)) == 4
+    assert len(music.list_tracks(limit=2)) == 2
+
+    artists = {artist.name: artist for artist in music.list_artists()}
+    assert artists["Alice"].track_count == 3
+    assert artists["Alice"].album_count == 2
+    assert artists["Bob"].track_count == 1
+    assert artists["Carol"].album_count == 1
+    assert [item.metadata.title for item in music.tracks_for_artist("alice")] == [
+        "One",
+        "Three",
+        "Two",
+    ]
+    assert music.tracks_for_artist("nobody") == []
+
+
 def test_scan_is_incremental_and_keeps_missing_files_in_database(tmp_path, monkeypatch):
-    root = tmp_path / "Music"
+    root = tmp_path / "library"
     root.mkdir()
     first = root / "first.mp3"
     second = root / "second.flac"
@@ -93,7 +173,7 @@ def test_playlist_membership_is_idempotent_and_removal_preserves_order(tmp_path)
 
 
 def test_downloaded_local_file_reuses_its_online_record(tmp_path):
-    root = tmp_path / "Music"
+    root = tmp_path / "library"
     root.mkdir()
     music = MusicLibrary(root)
     online = _track("Track", source_id="track-id")
@@ -152,7 +232,7 @@ def test_metadata_repair_can_preview_or_safely_apply(tmp_path, monkeypatch):
 
 
 def test_scan_reports_bad_files_without_aborting(tmp_path, monkeypatch):
-    root = tmp_path / "Music"
+    root = tmp_path / "library"
     root.mkdir()
     broken = root / "broken.mp3"
     broken.write_bytes(b"not audio")

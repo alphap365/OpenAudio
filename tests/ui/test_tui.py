@@ -22,7 +22,8 @@ from openaudio.ui.tui import (
     SeekBar,
 )
 from openaudio.ui.tui import artwork, stream
-from textual.widgets import Button, DataTable, Input, Label, ProgressBar
+from openaudio.ui.tui.queue import QueueEntry
+from textual.widgets import Button, DataTable, Input, Label, ProgressBar, Static
 from textual.containers import VerticalScroll
 
 
@@ -380,17 +381,28 @@ def test_library_tab_filters_favorites_and_plays_local_tracks(
             app.toggle_selected_library_favorite()
             assert app._get_library().list_tracks()[0].favorite
 
-            await pilot.click("#btn-library-playlists")
-            assert app.query_one("#library-playlist-panel").display
-            app.query_one("#library-playlist-name", Input).value = "Road Trip"
-            app.create_library_playlist()
-            table.move_cursor(row=0)
-            app.add_selected_to_playlist()
+            await pilot.click("#lib-tab-playlists")
+            await pilot.pause()
+            assert app.query_one("#library-playlists-panel").display
+            assert app.query_one("#library-songs-panel").has_class("hidden")
+            await pilot.click("#btn-library-playlist-create")
+            await pilot.pause()
+            app.screen.query_one("#playlist-name-input", Input).value = "Road Trip"
+            await pilot.click("#dialog-action-0")
+            await pilot.pause()
             playlist = app._get_library().list_playlists()[0]
             assert playlist.name == "Road Trip"
-            assert playlist.track_count == 1
-            await pilot.click("#btn-library-playlists")
-            assert app.query_one("#library-playlist-panel").has_class("hidden")
+            assert playlist.track_count == 0
+            await pilot.click("#lib-tab-songs")
+            await pilot.pause()
+            table.move_cursor(row=0)
+            app.add_selected_to_playlist()
+            assert app._get_library().list_playlists()[0].track_count == 1
+            await pilot.click("#lib-tab-playlists")
+            assert app.query_one("#library-playlists-panel").display
+            await pilot.click("#lib-tab-songs")
+            await pilot.pause()
+            assert app.query_one("#library-songs-panel").display
 
             played = []
             app.start_local_stream = lambda path, track: played.append((path, track))
@@ -421,22 +433,40 @@ def test_library_tab_fits_a_compact_terminal(monkeypatch, tmp_path):
             assert table.max_scroll_x == 0
             for widget_id in (
                 "library-search-input",
+                "lib-tab-songs",
+                "lib-tab-playlists",
+                "lib-tab-artists",
                 "btn-library-scan",
                 "btn-library-play",
-                "btn-library-playlists",
+                "btn-library-queue",
             ):
                 widget = app.query_one(f"#{widget_id}")
                 assert widget.region.bottom <= pane.region.bottom
-            assert app.query_one("#library-playlist-panel").has_class("hidden")
+            assert app.query_one("#library-playlists-panel").has_class("hidden")
 
-            await pilot.click("#btn-library-playlists")
+            await pilot.click("#lib-tab-playlists")
+            await pilot.pause()
+            assert pane.max_scroll_y == 0
+            assert app.query_one("#library-songs-panel").has_class("hidden")
+            for widget_id in (
+                "library-playlist-search",
+                "btn-library-playlist-create",
+                "library-playlists-table",
+                "btn-playlist-play",
+                "btn-playlist-queue",
+                "btn-playlist-rename",
+                "btn-playlist-delete",
+            ):
+                assert app.query_one(f"#{widget_id}").region.bottom <= pane.region.bottom
+
+            await pilot.click("#lib-tab-artists")
             await pilot.pause()
             assert pane.max_scroll_y == 0
             for widget_id in (
-                "library-playlist-name",
-                "btn-library-playlist-create",
-                "library-playlist-select",
-                "btn-library-playlist-add",
+                "library-artists-table",
+                "library-artist-tracks-table",
+                "btn-artist-play",
+                "btn-artist-queue",
             ):
                 assert app.query_one(f"#{widget_id}").region.bottom <= pane.region.bottom
 
@@ -476,6 +506,148 @@ def test_library_status_explains_empty_and_filtered_results(monkeypatch, tmp_pat
     asyncio.run(verify_statuses())
 
 
+def test_library_playlist_search_create_dialog_and_shift_delete(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+
+    async def verify_playlist_controls():
+        app = OpenAudioApp()
+        async with app.run_test(size=(100, 36)) as pilot:
+            app.action_switch_tab("library")
+            await pilot.pause()
+
+            pane = app.query_one("#pane-library")
+            songs_tab = app.query_one("#lib-tab-songs", Button)
+            artists_tab = app.query_one("#lib-tab-artists", Button)
+            tab_center = (songs_tab.region.x + artists_tab.region.right) / 2
+            pane_center = pane.region.x + pane.region.width / 2
+            assert abs(tab_center - pane_center) <= 1
+
+            await pilot.click("#lib-tab-playlists")
+            await pilot.pause()
+
+            await pilot.click("#btn-library-playlist-create")
+            await pilot.pause()
+            assert len(app.screen_stack) == 2
+            assert (
+                app.screen.query_one(".dialog-title", Static).render().plain
+                == "Name of the Playlist"
+            )
+            assert (
+                app.screen.query_one("#dialog-action-1", Button).label.plain
+                == "CANCEL"
+            )
+            assert (
+                app.screen.query_one("#dialog-action-0", Button).label.plain
+                == "CREATE"
+            )
+            await pilot.click("#dialog-action-1")
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
+            assert app._get_library().list_playlists() == []
+
+            for name in ("Road Trip", "Focus Mix"):
+                await pilot.click("#btn-library-playlist-create")
+                await pilot.pause()
+                app.screen.query_one("#playlist-name-input", Input).value = name
+                await pilot.click("#dialog-action-0")
+                await pilot.pause()
+
+            assert [p.name for p in app._get_library().list_playlists()] == [
+                "Focus Mix",
+                "Road Trip",
+            ]
+            table = app.query_one("#library-playlists-table", DataTable)
+            assert table.row_count == 3
+
+            search = app.query_one("#library-playlist-search", Input)
+            search.value = "road"
+            await pilot.pause()
+            assert table.row_count == 1
+            assert table.get_row_at(0)[1] == "Road Trip"
+
+            search.value = ""
+            await pilot.pause()
+            assert table.row_count == 3
+
+            table.focus()
+            table.move_cursor(row=2)
+            await pilot.pause()
+            await pilot.press("shift+delete")
+            await pilot.pause()
+            assert [p.name for p in app._get_library().list_playlists()] == [
+                "Focus Mix"
+            ]
+            assert table.row_count == 2
+            assert "DELETED PLAYLIST: ROAD TRIP" in app.query_one(
+                "#library-status", Label
+            ).render().plain
+
+            table.move_cursor(row=0)
+            await pilot.pause()
+            await pilot.press("shift+delete")
+            await pilot.pause()
+            assert len(app._get_library().list_playlists()) == 1
+            assert "CANNOT BE DELETED" in app.query_one(
+                "#library-status", Label
+            ).render().plain
+
+    asyncio.run(verify_playlist_controls())
+
+
+def test_stream_file_url_input_plays_local_audio_and_queues_it(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+
+    async def verify_local_file_url():
+        app = OpenAudioApp()
+        async with app.run_test(size=(100, 36)) as pilot:
+            path = tmp_path / "local song.mp3"
+            path.write_bytes(b"audio")
+            metadata = TrackMetadata(
+                title="Local Song",
+                artists=["Local Artist"],
+            )
+            app._get_library().add_track(metadata, path)
+            app.action_switch_tab("stream")
+            await pilot.pause()
+
+            played = []
+            app.start_local_stream = lambda local_path, track: played.append(
+                (local_path, track)
+            )
+            input_widget = app.query_one("#stream-track-input", Input)
+            input_widget.value = path.as_uri()
+            input_widget.focus()
+            await pilot.press("enter")
+            await pilot.pause()
+
+            assert played == [(path, metadata)]
+            assert len(app.playback_queue.entries) == 1
+            entry = app.playback_queue.entries[0]
+            assert entry.path == path
+            assert entry.track == metadata
+            assert app.playback_queue.index == 0
+            assert app.playback_queue.source_label == "Local file"
+            assert app.query_one(
+                "#stream-queue-source", Label
+            ).render().plain == "PLAYING FROM: Local file"
+
+    asyncio.run(verify_local_file_url())
+
+
 def test_stream_tab_has_single_track_controls_and_seeking(monkeypatch):
     monkeypatch.setattr(tui.app, "load_config", lambda: {})
     monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
@@ -488,8 +660,14 @@ def test_stream_tab_has_single_track_controls_and_seeking(monkeypatch):
             assert app.active_tab == "stream"
             assert app.query_one("#pane-stream").display
             assert app.query_one("#stream-track-input", Input)
-            assert app.query_one("#btn-stream-play", Button)
-            assert app.query_one("#btn-stream-pause", Button).disabled
+            play_pause = app.query_one("#btn-stream-play-pause", Button)
+            assert play_pause.label.plain == "PLAY"
+            assert play_pause.disabled is False
+            assert list(app.query("#btn-stream-play")) == []
+            assert list(app.query("#btn-stream-pause")) == []
+            stop = app.query_one("#btn-stream-stop", Button)
+            assert stop.disabled is True
+            assert stop.has_class("hidden")
             assert app.query_one("#stream-seek-bar", SeekBar).disabled
             assert list(app.query("#stream-time-input")) == []
 
@@ -1589,3 +1767,636 @@ def test_filename_conflict_dialog_returns_choice_to_download_worker(monkeypatch)
             assert result == ["duplicate"]
 
     asyncio.run(verify_worker_prompt())
+
+
+class _FakeQueueSession:
+    vlc = type(
+        "FakeQueueVLC",
+        (),
+        {
+            "State": type(
+                "State",
+                (),
+                {
+                    "Playing": object(),
+                    "Ended": object(),
+                    "Error": object(),
+                    "Paused": object(),
+                },
+            )
+        },
+    )
+
+    def __init__(self):
+        self.state = self.vlc.State.Playing
+        self.current_time_ms = 0
+        self.duration_ms = 100_000
+        self.closed = False
+
+    def pause(self):
+        self.state = self.vlc.State.Paused
+
+    def resume(self):
+        self.state = self.vlc.State.Playing
+
+    def close(self):
+        self.closed = True
+
+
+def test_stream_play_pause_and_stop_buttons_toggle_state(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_toggle():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)) as pilot:
+            app.action_switch_tab("stream")
+            await pilot.pause()
+            worker_calls = []
+            app.run_stream_worker = (
+                lambda query, generation, track=None, preserve_queue=False: worker_calls.append(
+                    (query, track, preserve_queue)
+                )
+            )
+            app.load_stream_artwork = lambda *args, **kwargs: None
+            app.load_stream_lyrics = lambda *args, **kwargs: None
+
+            button = app.query_one("#btn-stream-play-pause", Button)
+            stop_button = app.query_one("#btn-stream-stop", Button)
+            assert stop_button.has_class("hidden")
+            assert stop_button.disabled is True
+
+            input_widget = app.query_one("#stream-track-input", Input)
+            input_widget.value = "query"
+            await pilot.click(button)
+            await pilot.pause()
+            assert worker_calls[-1] == ("query", None, False)
+            assert button.label.plain == "PLAY"
+            assert button.disabled is True
+            assert stop_button.label.plain == "CANCEL"
+            assert not stop_button.has_class("hidden")
+            assert stop_button.disabled is False
+
+            await pilot.click(stop_button)
+            await pilot.pause()
+            assert stop_button.has_class("hidden")
+            assert stop_button.disabled is True
+            assert button.label.plain == "PLAY"
+            assert button.disabled is False
+            assert app.query_one("#stream-status", Label).render().plain == (
+                "CANCELLED"
+            )
+
+            session = _FakeQueueSession()
+            track = TrackMetadata(title="One", artists=["Artist"])
+            app._on_stream_ready(session, track, app._stream_generation)
+            await pilot.pause()
+            assert button.label.plain == "PAUSE"
+            assert button.disabled is False
+            assert stop_button.label.plain == "STOP"
+            assert not stop_button.has_class("hidden")
+            assert stop_button.disabled is False
+            assert not app.query_one("#stream-track-label", Label).has_class("hidden")
+            assert not app.query_one("#stream-artist-label", Label).has_class("hidden")
+            app.query_one("#stream-art", AlbumArt).remove_class("hidden")
+
+            await pilot.click(button)
+            await pilot.pause()
+            assert session.state == session.vlc.State.Paused
+            assert button.label.plain == "RESUME"
+            assert stop_button.label.plain == "STOP"
+            assert not stop_button.has_class("hidden")
+            assert app.query_one("#stream-status", Label).render().plain == "PAUSED"
+
+            await pilot.click(button)
+            await pilot.pause()
+            assert session.state == session.vlc.State.Playing
+            assert button.label.plain == "PAUSE"
+            assert app.query_one("#stream-status", Label).render().plain == "PLAYING"
+
+            await pilot.click(stop_button)
+            await pilot.pause()
+            assert session.closed
+            assert button.label.plain == "PLAY"
+            assert button.disabled is False
+            assert stop_button.has_class("hidden")
+            assert stop_button.disabled is True
+            assert app.query_one("#stream-status", Label).render().plain == "STOPPED"
+            assert app.query_one("#stream-header", Label).render().plain == "STREAM"
+            for label_id in (
+                "#stream-track-label",
+                "#stream-artist-label",
+                "#stream-album-label",
+            ):
+                assert app.query_one(label_id, Label).has_class("hidden")
+            assert app.query_one("#stream-art", AlbumArt).has_class("hidden")
+            assert app.query_one("#stream-time-label", Label).render().plain == (
+                "00:00 / 00:00"
+            )
+            seek_bar = app.query_one("#stream-seek-bar", SeekBar)
+            assert seek_bar.disabled is True
+            assert seek_bar.current_seconds == 0
+            assert seek_bar.duration_seconds == 0
+
+    asyncio.run(verify_toggle())
+
+
+def test_stream_queue_layout_is_responsive(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_layout():
+        wide = OpenAudioApp()
+        async with wide.run_test(size=(120, 40)) as pilot:
+            wide.action_switch_tab("stream")
+            await pilot.pause()
+
+            pane = wide.query_one("#pane-stream")
+            card = wide.query_one(".stream-card")
+            panel = wide.query_one("#stream-queue-panel")
+            assert not panel.has_class("hidden")
+            assert card.region.right <= panel.region.x
+            assert card.region.x >= pane.region.x
+            assert panel.region.right <= pane.region.right
+            assert wide.query_one("#btn-stream-prev", Button).label.plain == "«"
+            assert wide.query_one("#btn-stream-next", Button).label.plain == "»"
+            assert wide.query_one("#stream-queue-table", DataTable)
+            assert wide.query_one("#btn-stream-shuffle", Button)
+            assert wide.query_one("#btn-stream-repeat", Button)
+
+        narrow = OpenAudioApp()
+        async with narrow.run_test(size=(80, 24)) as pilot:
+            narrow.action_switch_tab("stream")
+            await pilot.pause()
+            pane = narrow.query_one("#pane-stream")
+            card = narrow.query_one(".stream-card")
+            panel = narrow.query_one("#stream-queue-panel")
+            assert panel.has_class("hidden")
+            assert card.display
+            assert pane.max_scroll_y == 0
+
+            await pilot.click("#btn-stream-queue-toggle")
+            await pilot.pause()
+            assert not panel.has_class("hidden")
+            assert not card.display
+            assert panel.region.x >= pane.region.x
+            assert panel.region.right <= pane.region.right
+            assert panel.region.bottom <= pane.region.bottom
+            assert panel.max_scroll_y > 0
+
+            await pilot.click("#btn-stream-queue-close")
+            await pilot.pause()
+            assert panel.has_class("hidden")
+            assert card.display
+
+    asyncio.run(verify_layout())
+
+
+def test_stream_queue_controls_shortcuts_and_removal(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_controls():
+        app = OpenAudioApp()
+        async with app.run_test(size=(120, 40)) as pilot:
+            tracks = [
+                TrackMetadata(title=title, artists=["Artist"])
+                for title in ("One", "Two", "Three")
+            ]
+            entries = [QueueEntry(track=track) for track in tracks]
+            started = []
+            app.start_stream = lambda track=None: started.append(track)
+
+            app.action_switch_tab("stream")
+            app.play_entries(entries, 0, "Test Queue")
+            await pilot.pause()
+
+            table = app.query_one("#stream-queue-table", DataTable)
+            assert started == [tracks[0]]
+            assert table.row_count == 3
+            assert app.query_one("#stream-queue-source", Label).render().plain == (
+                "PLAYING FROM: Test Queue"
+            )
+            assert not app.query_one("#btn-stream-next", Button).disabled
+            assert not app.query_one("#btn-stream-prev", Button).disabled
+
+            app.next_track()
+            assert started[-1] == tracks[1]
+            assert app.playback_queue.index == 1
+            app.previous_track()
+            assert started[-1] == tracks[0]
+            assert app.playback_queue.index == 0
+
+            app.next_track()
+            app.next_track()
+            assert started[-1] == tracks[2]
+            app.cycle_queue_repeat()
+            assert app.query_one("#btn-stream-repeat", Button).label.plain == (
+                "REPEAT: ALL"
+            )
+            app.next_track()
+            assert started[-1] == tracks[0]
+
+            input_widget = app.query_one("#stream-track-input", Input)
+            input_widget.focus()
+            await pilot.press("shift+right")
+            assert started[-1] == tracks[1]
+            await pilot.press("shift+left")
+            assert started[-1] == tracks[0]
+
+            await pilot.click("#btn-stream-shuffle")
+            await pilot.pause()
+            assert app.playback_queue.shuffle
+            assert app.query_one("#btn-stream-shuffle", Button).label.plain == (
+                "SHUFFLE: ON"
+            )
+            await pilot.click("#btn-stream-shuffle")
+            await pilot.pause()
+            assert not app.playback_queue.shuffle
+
+            app._play_queue_row(2)
+            assert started[-1] == tracks[2]
+            table.move_cursor(row=0)
+            app.remove_selected_queue_entry()
+            assert len(app.playback_queue.entries) == 2
+            assert app.playback_queue.current.track == tracks[2]
+            assert app.query_one("#stream-status", Label).render().plain == (
+                "REMOVED FROM QUEUE"
+            )
+
+            app.clear_queue()
+            assert len(app.playback_queue.entries) == 0
+            assert table.has_class("hidden")
+            assert not app.query_one("#stream-queue-empty", Label).has_class("hidden")
+            assert app.query_one("#stream-queue-source", Label).render().plain == (
+                "PLAYING FROM: —"
+            )
+            assert app.query_one("#btn-stream-next", Button).disabled
+            assert app.query_one("#btn-stream-prev", Button).disabled
+
+    asyncio.run(verify_controls())
+
+
+def test_stream_auto_advances_and_skips_failed_queue_entries(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_auto_advance():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)) as pilot:
+            tracks = [
+                TrackMetadata(title=title, artists=["Artist"])
+                for title in ("One", "Two", "Three")
+            ]
+            entries = [QueueEntry(track=track) for track in tracks]
+            started = []
+            app.start_stream = lambda track=None: started.append(track)
+
+            app.play_entries(entries, 0, "Auto")
+            assert started == [tracks[0]]
+            session = _FakeQueueSession()
+            app._on_stream_ready(session, tracks[0], app._stream_generation)
+            await pilot.pause()
+
+            session.state = session.vlc.State.Ended
+            app._refresh_stream_progress()
+            assert session.closed
+            assert app.playback_queue.index == 1
+            assert started == [tracks[0], tracks[1]]
+
+            app._on_stream_error("boom", app._stream_generation)
+            assert app.playback_queue.index == 2
+            assert started == [tracks[0], tracks[1], tracks[2]]
+
+            app._on_stream_error("fatal", app._stream_generation)
+            assert app.playback_queue.index == 2
+            assert app.query_one("#stream-status", Label).render().plain == (
+                "ERROR: fatal"
+            )
+            play_pause = app.query_one("#btn-stream-play-pause", Button)
+            assert play_pause.disabled is False
+            assert play_pause.label.plain == "PLAY"
+            stop_button = app.query_one("#btn-stream-stop", Button)
+            assert stop_button.disabled is True
+            assert stop_button.has_class("hidden")
+
+    asyncio.run(verify_auto_advance())
+
+
+def test_stream_direct_input_and_queue_entries_preserve_queue(monkeypatch):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(tui.app, "get_download_options", DownloadOptions)
+
+    async def verify_queueing():
+        app = OpenAudioApp()
+        async with app.run_test(size=(80, 30)):
+            worker_calls = []
+            app.run_stream_worker = (
+                lambda query, generation, track=None, preserve_queue=False: worker_calls.append(
+                    (query, track, preserve_queue)
+                )
+            )
+            tracks = [
+                TrackMetadata(title=title, artists=["Artist"])
+                for title in ("One", "Two")
+            ]
+            app.playback_queue.set_entries(
+                [QueueEntry(track=track) for track in tracks], 0, "Old Queue"
+            )
+            input_widget = app.query_one("#stream-track-input", Input)
+            input_widget.value = "new query"
+            app.start_stream()
+
+            assert app.playback_queue.entries == []
+            assert worker_calls[-1] == ("new query", None, False)
+
+            app.is_stream_loading = False
+            query_entry = QueueEntry(track=tracks[1], query="https://example.test/two")
+            app.playback_queue.set_entries([query_entry], 0, "Search results")
+            app._start_queue_entry(0)
+
+            assert len(app.playback_queue.entries) == 1
+            assert app.playback_queue.index == 0
+            assert worker_calls[-1] == (
+                "https://example.test/two",
+                None,
+                True,
+            )
+
+            app.is_stream_loading = False
+            session = _FakeQueueSession()
+            app.playback_queue.clear()
+            app._on_stream_ready(
+                session,
+                tracks[0],
+                app._stream_generation,
+                None,
+                tracks,
+                "Direct input · Playlist",
+            )
+            assert [entry.track.title for entry in app.playback_queue.entries] == [
+                "One",
+                "Two",
+            ]
+            assert app.playback_queue.source_label == "Direct input · Playlist"
+
+    asyncio.run(verify_queueing())
+
+
+def test_library_playlists_and_artists_ui(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+
+    async def verify_library_sections():
+        app = OpenAudioApp()
+        async with app.run_test(size=(100, 36)) as pilot:
+            library = app._get_library()
+            paths = {}
+            metadata = {}
+            for name, artist, album in (
+                ("Song One", "Artist A", "Album X"),
+                ("Song Two", "Artist A", "Album Y"),
+                ("Song Three", "Artist B", "Album X"),
+            ):
+                path = tmp_path / f"{name.replace(' ', '-').lower()}.mp3"
+                path.write_bytes(b"audio")
+                paths[name] = path
+                metadata[name] = TrackMetadata(
+                    title=name, artists=[artist], album=album
+                )
+                library.add_track(metadata[name], path)
+            liked_item = library.list_tracks(query="Song One")[0]
+            library.set_favorite(liked_item.id, True)
+            liked_item = library.get_track(liked_item.id)
+
+            app.action_switch_tab("library")
+            await pilot.pause()
+            await pilot.click("#lib-tab-playlists")
+            await pilot.pause()
+            playlists_table = app.query_one("#library-playlists-table", DataTable)
+            assert playlists_table.row_count == 1
+            liked_row = playlists_table.get_row_at(0)
+            assert liked_row[0] == "+"
+            assert liked_row[1] == "Liked Songs"
+            assert liked_row[2] == "1 TRACK"
+
+            playlists_table.focus()
+            playlists_table.move_cursor(row=0)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert playlists_table.row_count == 2
+            assert playlists_table.get_row_at(0)[0] == "-"
+            assert "Song One" in str(playlists_table.get_row_at(1)[1])
+            playlists_table.move_cursor(row=0)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert playlists_table.row_count == 1
+            assert playlists_table.get_row_at(0)[0] == "+"
+
+            await pilot.click("#btn-library-playlist-create")
+            await pilot.pause()
+            app.screen.query_one("#playlist-name-input", Input).value = "Road Trip"
+            await pilot.click("#dialog-action-0")
+            await pilot.pause()
+            assert library.list_playlists()[0].name == "Road Trip"
+            assert playlists_table.row_count == 2
+            await pilot.click("#lib-tab-songs")
+            await pilot.pause()
+            songs_table = app.query_one("#library-table", DataTable)
+            song_two_index = next(
+                index
+                for index, item in enumerate(app.library_items_cache)
+                if item.metadata.title == "Song Two"
+            )
+            songs_table.move_cursor(row=song_two_index)
+            app.add_selected_to_playlist()
+            playlist = library.list_playlists()[0]
+            assert [item.metadata.title for item in library.playlist_tracks(playlist.id)] == [
+                "Song Two"
+            ]
+
+            await pilot.click("#lib-tab-playlists")
+            await pilot.pause()
+            playlists_table.move_cursor(row=1)
+            app._handle_playlist_row_selected(1)
+            await pilot.pause()
+            assert playlists_table.row_count == 3
+            app._handle_playlist_row_highlighted(2)
+            app.remove_selected_playlist_track()
+            assert library.playlist_tracks(playlist.id) == []
+            assert playlists_table.row_count == 2
+
+            playlists_table.move_cursor(row=1)
+            app._handle_playlist_row_highlighted(1)
+            app.rename_selected_playlist()
+            await pilot.pause()
+            app.screen.query_one("#playlist-name-input", Input).value = "Night Drive"
+            await pilot.click("#dialog-action-0")
+            await pilot.pause()
+            assert library.list_playlists()[0].name == "Night Drive"
+            playlists_table.move_cursor(row=1)
+            app._handle_playlist_row_highlighted(1)
+            app.delete_selected_playlist()
+            assert library.list_playlists() == []
+            assert playlists_table.row_count == 1
+
+            app._handle_playlist_row_highlighted(0)
+            app.rename_selected_playlist()
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
+            assert "CANNOT BE RENAMED" in app.query_one(
+                "#library-status", Label
+            ).render().plain
+            app.delete_selected_playlist()
+            assert "CANNOT BE DELETED" in app.query_one(
+                "#library-status", Label
+            ).render().plain
+            app._handle_playlist_row_selected(0)
+            await pilot.pause()
+            app._handle_playlist_row_highlighted(1)
+            app.remove_selected_playlist_track()
+            assert not any(item.favorite for item in library.list_tracks())
+
+            played = []
+            app.start_local_stream = lambda path, track: played.append((path, track))
+            app._handle_playlist_row_highlighted(0)
+            app.queue_selected_playlist()
+            assert len(app.playback_queue.entries) == 0
+            assert "PLAYLIST IS EMPTY" in app.query_one(
+                "#library-status", Label
+            ).render().plain
+
+            library.set_favorite(liked_item.id, True)
+            app.refresh_library_table()
+            app.selected_playlist_key = "liked"
+            app.play_selected_playlist()
+            assert app.active_tab == "stream"
+            assert played == [(paths["Song One"], metadata["Song One"])]
+            assert app.playback_queue.source_label == "Playlist · Liked Songs"
+
+            await pilot.click("#tab-btn-library")
+            await pilot.pause()
+            await pilot.click("#lib-tab-artists")
+            await pilot.pause()
+            artists_table = app.query_one("#library-artists-table", DataTable)
+            artist_tracks = app.query_one("#library-artist-tracks-table", DataTable)
+            assert artists_table.row_count == 2
+            assert artists_table.get_row_at(0) == ["Artist A", "2", "2"]
+            assert artists_table.get_row_at(1) == ["Artist B", "1", "1"]
+            assert artist_tracks.row_count == 2
+
+            app._handle_artist_row_selected(1)
+            assert app.library_selected_artist == "Artist B"
+            assert artist_tracks.row_count == 1
+            played.clear()
+            app.play_selected_artist()
+            assert played == [(paths["Song Three"], metadata["Song Three"])]
+            assert app.playback_queue.source_label == "Artist · Artist B"
+
+            await pilot.click("#tab-btn-library")
+            await pilot.pause()
+            await pilot.click("#lib-tab-artists")
+            await pilot.pause()
+            app._handle_artist_row_selected(1)
+            app.queue_selected_artist()
+            assert len(app.playback_queue.entries) == 2
+            assert "FROM ARTIST B" in app.query_one(
+                "#library-status", Label
+            ).render().plain
+
+            app._handle_artist_row_selected(0)
+            artist_tracks.move_cursor(row=1)
+            played.clear()
+            app.play_selected_artist_track()
+            assert played == [(paths["Song Two"], metadata["Song Two"])]
+
+    asyncio.run(verify_library_sections())
+
+
+def test_library_and_search_queue_visible_results(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.app, "load_config", lambda: {})
+    monkeypatch.setattr(
+        tui.app,
+        "get_download_options",
+        lambda: DownloadOptions(output_dir=tmp_path),
+    )
+
+    async def verify_visible_lists():
+        app = OpenAudioApp()
+        async with app.run_test(size=(100, 36)) as pilot:
+            library = app._get_library()
+            tracks = []
+            for title in ("Alpha", "Beta", "Gamma"):
+                path = tmp_path / f"{title.lower()}.mp3"
+                path.write_bytes(b"audio")
+                track = TrackMetadata(title=title, artists=["Artist"])
+                tracks.append(track)
+                library.add_track(track, path)
+
+            app.action_switch_tab("library")
+            await pilot.pause()
+            table = app.query_one("#library-table", DataTable)
+            table.move_cursor(row=1)
+            played = []
+            app.start_local_stream = lambda path, track: played.append((path, track))
+            app.play_selected_library_track()
+            assert app.active_tab == "stream"
+            assert played[-1][1].title == "Beta"
+            assert [entry.track.title for entry in app.playback_queue.entries] == [
+                "Alpha",
+                "Beta",
+                "Gamma",
+            ]
+            assert app.playback_queue.index == 1
+            assert app.playback_queue.source_label == "Library · Songs"
+
+            await pilot.click("#tab-btn-library")
+            await pilot.pause()
+            table.move_cursor(row=2)
+            app.queue_selected_library_track()
+            assert len(app.playback_queue.entries) == 4
+            assert app.playback_queue.entries[-1].track.title == "Gamma"
+            assert "ADDED TO QUEUE: GAMMA" in app.query_one(
+                "#library-status", Label
+            ).render().plain
+
+            await pilot.click("#tab-btn-search")
+            await pilot.pause()
+            search_tracks = [
+                TrackMetadata(title="First", artists=["Artist A"]),
+                TrackMetadata(title="Second", artists=["Artist B"]),
+            ]
+            app._update_search_table(
+                [
+                    {
+                        "index": index,
+                        "title": track.title,
+                        "artist": track.artist_str,
+                        "duration": "03:00",
+                        "url": f"https://example.test/{index}",
+                        "track": track,
+                        "source": "YTMUSIC",
+                    }
+                    for index, track in enumerate(search_tracks, 1)
+                ]
+            )
+            search_table = app.query_one("#search-data-table", DataTable)
+            search_table.move_cursor(row=1)
+            started = []
+            app.start_stream = lambda track=None: started.append(track)
+            app.stream_selected_search_track()
+            assert app.active_tab == "stream"
+            assert started == [search_tracks[1]]
+            assert [entry.track.title for entry in app.playback_queue.entries] == [
+                "First",
+                "Second",
+            ]
+            assert app.playback_queue.index == 1
+            assert app.playback_queue.source_label == "Search results"
+            assert app.query_one("#stream-queue-table", DataTable).row_count == 2
+
+    asyncio.run(verify_visible_lists())

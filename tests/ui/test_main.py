@@ -80,3 +80,62 @@ def test_parse_args_rejects_removed_beta_flag(monkeypatch):
         parse_args()
 
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("command", ["setup", "update", "uninstall"])
+def test_launcher_commands_are_not_treated_as_song_queries(monkeypatch, capsys, command):
+    monkeypatch.setattr(sys, "argv", ["openaudio", command])
+    monkeypatch.setattr(
+        main_module,
+        "execute_download",
+        lambda *args, **kwargs: pytest.fail("reserved command reached download pipeline"),
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        main_module.main()
+
+    captured = capsys.readouterr()
+    assert exc.value.code == 2
+    assert "package launcher command" in captured.err
+    assert f'--search "{command}"' in captured.err
+
+
+def test_doctor_command_runs_diagnostics_instead_of_downloading(monkeypatch):
+    called = []
+    monkeypatch.setattr(sys, "argv", ["openaudio", "doctor"])
+    monkeypatch.setattr(main_module, "run_diagnostics", lambda: called.append("doctor"))
+
+    with pytest.raises(SystemExit) as exc:
+        main_module.main()
+
+    assert exc.value.code == 0
+    assert called == ["doctor"]
+
+
+def test_help_command_prints_help_instead_of_downloading(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["openaudio", "help"])
+
+    with pytest.raises(SystemExit) as exc:
+        main_module.main()
+
+    captured = capsys.readouterr()
+    assert exc.value.code == 0
+    assert "usage: openaudio" in captured.out
+
+
+def test_explicit_search_still_allows_song_named_setup(monkeypatch):
+    called = []
+    monkeypatch.setattr(sys, "argv", ["openaudio", "--search", "setup"])
+    monkeypatch.setattr(main_module, "get_download_options", lambda overrides: object())
+    monkeypatch.setattr(main_module, "get_search_source", lambda: "auto")
+    monkeypatch.setattr(
+        main_module,
+        "execute_download",
+        lambda query, options, **kwargs: called.append(query) or 0,
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        main_module.main()
+
+    assert exc.value.code == 0
+    assert called == ["setup"]

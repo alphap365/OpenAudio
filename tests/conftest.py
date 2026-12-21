@@ -4,6 +4,19 @@ from openaudio.core import config
 from openaudio.core.models import DownloadOptions, TrackMetadata
 
 
+@pytest.fixture(autouse=True)
+def _no_default_music_folder(tmp_path, monkeypatch):
+    """Keep tests from creating a ``Music/`` folder in the working directory."""
+    original_init = DownloadOptions.__init__
+
+    def patched_init(self, *args, **kwargs):
+        if len(args) < 3 and "output_dir" not in kwargs:
+            kwargs["output_dir"] = tmp_path / "library"
+        original_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(DownloadOptions, "__init__", patched_init)
+
+
 @pytest.fixture
 def config_file(tmp_path, monkeypatch):
     config_dir = tmp_path / "config"
