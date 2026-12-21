@@ -21,6 +21,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   collapse/expand with `+`/`-` and offer play, queue, rename, delete, and
   remove-track actions, and the **Artists** view aggregates tracks and albums
   with play/queue controls.
+- Queue actions for Library songs, playlists, and artists, plus a
+  `Shift+Delete` shortcut to delete the selected playlist from the Playlists
+  sub-tab.
 - Package launcher `update` / `--update` and `uninstall` / `--uninstall`
   commands. `update` reinstalls the latest `pyopenaudio` through uv, pipx, or
   pip; `uninstall` removes it from whichever of those manages the installation.
@@ -31,12 +34,23 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   (`bun add --global`, `bunx`); npm remains fully supported. CI runs the
   launcher tests on Node.js 18 and 24 in addition to Bun, and the release
   workflow uses `npm pack` for the npm tarball.
+- Root `package.json`, `bunfig.toml`, and `bun.lock` wire `.bun/` up as a Bun
+  workspace with `test:launcher:bun`, `test:launcher:node`, and `pack:launcher`
+  scripts.
 
 ### Changed
 
 - The Stream tab now shows Now Playing beside the Queue panel on wide
   terminals; narrow terminals toggle between Now Playing and the queue while
   preserving the existing compact layout.
+- The launcher source moved from `npm/` to `.bun/`. `npm/package-lock.json`
+  was removed; the version test now validates `.bun/package.json` and
+  `bun.lock` against the Python package. `npm-publish.yml` validates against
+  `.bun/package.json`.
+- The PyPI publish workflow was renamed from `publish.yml` to
+  `pypi-publish.yml` (workflow name: `Publish pypi`).
+- The root `.gitignore` now ignores `node_modules/` instead of
+  `npm/node_modules/`.
 
 ### Fixed
 
@@ -46,7 +60,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   CLI help, while `setup`, `update`, and `uninstall` print launcher guidance;
   use `--search` to download a song with one of those names.
 - Documentation renamed `docs/npm.md` to `docs/package.md` and now covers both
-  Bun (suggested) and npm installation and development workflows.
+  Bun (suggested) and npm installation and development workflows. The CLI flag
+  tables also document the existing `--bitrate`, `--multi`, `--simple`,
+  `--tui`, and `--diagnostics` aliases.
 
 ## [1.1.5] - 2026-12-16
 
