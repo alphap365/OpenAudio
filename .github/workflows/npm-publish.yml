@@ -49,6 +49,14 @@ jobs:
         with:
           bun-version: 1.5.0
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install Bun workspace
+        run: bun install --frozen-lockfile
+
       - name: Enforce tag/version agreement
         id: check
         env:
@@ -102,8 +110,11 @@ jobs:
           console.log(`Validated ${version}; dist-tag: ${distTag}`);
           '
 
-      - name: Run launcher tests
-        run: bun test
+      - name: Run Node.js launcher tests
+        run: npm run test:launcher:node
+
+      - name: Run Bun launcher tests
+        run: bun run test:launcher:bun
 
 
   package:
@@ -118,15 +129,16 @@ jobs:
           ref: ${{ inputs.tag }}
           fetch-depth: 1
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v6
         with:
-          bun-version: 1.5.0
+          node-version: '24'
+          package-manager-cache: false
 
       - name: Pack from the tag
         working-directory: .bun
         run: |
           mkdir -p ../dist-npm
-          bun pm pack --destination ../dist-npm
+          npm pack --pack-destination ../dist-npm
 
       - name: Verify exactly one tarball
         run: |
@@ -136,6 +148,18 @@ jobs:
             ls -la dist-npm >&2
             exit 1
           fi
+          tarball=$(find dist-npm -maxdepth 1 -name '*.tgz' -print -quit)
+          for file in \
+            package/package.json \
+            package/bin/openaudio.cjs \
+            package/lib/cli.cjs \
+            package/README.md \
+            package/LICENSE; do
+            if ! tar -tzf "$tarball" | grep -Fxq "$file"; then
+              echo "Required file missing from npm tarball: $file" >&2
+              exit 1
+            fi
+          done
 
       - uses: actions/upload-artifact@v7
         with:
