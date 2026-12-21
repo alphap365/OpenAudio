@@ -27,7 +27,16 @@ def normalize_quality(q: str | None) -> str | None:
         return "best"
     return q
 
-def parse_args():
+RESERVED_CLI_COMMANDS = {"setup", "update", "uninstall", "doctor", "help"}
+
+COMMAND_HINTS = {
+    "setup": "From a source checkout, use scripts/setup.sh or scripts\\setup.bat.",
+    "update": "For a Python-only install, upgrade with `uv tool upgrade pyopenaudio` or `pip install --upgrade pyopenaudio`.",
+    "uninstall": "For a Python-only install, remove it with `uv tool uninstall pyopenaudio` or `pip uninstall pyopenaudio`.",
+}
+
+
+def build_parser():
     parser = argparse.ArgumentParser(
         prog="openaudio",
         description="OpenAudio - High-Quality Cross-Platform Music Downloader for Spotify & YouTube",
@@ -170,10 +179,42 @@ def parse_args():
         version=f"OpenAudio {__version__}",
     )
 
-    return parser.parse_args()
+    return parser
+
+
+def parse_args():
+    return build_parser().parse_args()
+
+
+def handle_reserved_command(command: str) -> None:
+    if command == "help":
+        build_parser().print_help()
+        sys.exit(0)
+    if command == "doctor":
+        run_diagnostics()
+        sys.exit(0)
+
+    print(
+        f"OpenAudio: '{command}' is a package launcher command, not a song search query.\n"
+        f"Run `openaudio {command}` through the Bun/npm package launcher (@alphap365/openaudio).\n"
+        f"{COMMAND_HINTS[command]}\n"
+        f'If you meant to download a song named "{command}", use `openaudio --search "{command}"`.',
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
 
 def main():
     args = parse_args()
+
+    command = (args.url_or_query or "").strip().lower()
+    if (
+        command in RESERVED_CLI_COMMANDS
+        and not args.search
+        and not args.batch
+        and not args.stream
+    ):
+        handle_reserved_command(command)
 
     if args.diagnostics:
         run_diagnostics()
