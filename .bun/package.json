@@ -38,7 +38,11 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "bun test"
+    "test": "node --test",
+    "test:bun": "bun test",
+    "prepack": "npm test",
+    "precreate-tarball": "node -e \"require('node:fs').mkdirSync('../dist-npm', { recursive: true })\"",
+    "create-tarball": "npm pack --pack-destination ../dist-npm"
   },
   "engines": {
     "node": ">=18"

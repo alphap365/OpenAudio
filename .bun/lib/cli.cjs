@@ -6,7 +6,7 @@ const { spawnSync } = require("node:child_process");
 const { runCommand } = require("./platform.cjs");
 const { detectPython, findFfmpeg, findUv, userScriptDirs } = require("./checks.cjs");
 const { resolveTarget } = require("./resolve.cjs");
-const { runDoctor, runSetup } = require("./setup.cjs");
+const { runDoctor, runSetup, runUninstall, runUpdate } = require("./setup.cjs");
 
 const SIGNAL_EXIT_CODES = {
     SIGHUP: 129,
@@ -43,6 +43,8 @@ function printLauncherHelp() {
 Usage:
   openaudio [options] [URL or query]   Forward everything to the OpenAudio app
   openaudio setup [options]            Check prerequisites and install pyopenaudio
+  openaudio update [options]           Upgrade pyopenaudio to the latest version
+  openaudio uninstall                  Remove the pyopenaudio installation
   openaudio doctor                     Show the detected environment
   openaudio --launcher-help            Show this help
 
@@ -125,6 +127,12 @@ function run(argv) {
 
     if (first === "setup" || first === "--setup") {
         return runSetup(argv.slice(1));
+    }
+    if (first === "update" || first === "--update") {
+        return runUpdate(argv.slice(1));
+    }
+    if (first === "uninstall" || first === "--uninstall") {
+        return runUninstall(argv.slice(1));
     }
     if (first === "doctor" || first === "--doctor") {
         return runDoctor();

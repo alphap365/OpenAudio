@@ -53,3 +53,24 @@ test("setup --python requires a value", () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /--python requires an interpreter path/);
 });
+
+test("update --help documents the update flow", () => {
+    const result = runBin(["update", "--help"]);
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /OpenAudio update/);
+    assert.match(result.stdout, /pyopenaudio/);
+});
+
+test("uninstall --help documents the uninstall flow", () => {
+    const result = runBin(["uninstall", "--help"]);
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /OpenAudio uninstall/);
+    assert.match(result.stdout, /pyopenaudio/);
+});
+
+test("unknown uninstall options fail with guidance", () => {
+    const result = runBin(["uninstall", "--nope"]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Unknown uninstall option/);
+    assert.match(result.stderr, /uninstall --help/);
+});

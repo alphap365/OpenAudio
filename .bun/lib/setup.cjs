@@ -12,7 +12,9 @@ const {
     findPipx,
     findUv,
     findVlc,
+    hasOpenAudio,
     probePython,
+    pythonCommand,
     userScriptDirs,
     vlcInstructions,
 } = require("./checks.cjs");
@@ -348,10 +350,10 @@ function reportSystemDependencies(options) {
     return ffmpegReady;
 }
 
-function runSetup(argv) {
+function runSetup(argv, options = {}) {
     let flags;
     try {
-        flags = parseSetupArgs(argv);
+        flags = options.flags ?? parseSetupArgs(argv);
     } catch (error) {
         console.error(error.message);
         console.error('Run "openaudio setup --help" for usage.');
@@ -365,7 +367,7 @@ function runSetup(argv) {
 
     const run = runCommand;
     const platform = process.platform;
-    console.log("OpenAudio setup\n");
+    console.log(`${options.heading ?? "OpenAudio setup"}\n`);
 
     const { python, rejected } = detectRequestedPython(flags.python, run);
     const uv = findUv(run);
@@ -430,6 +432,157 @@ function runSetup(argv) {
     return 0;
 }
 
+function printUpdateHelp() {
+    console.log(`OpenAudio update
+
+Usage:
+  openaudio update [options]
+
+Options:
+  --python <path>         Upgrade using a specific Python interpreter
+  --install-system-deps   Also install FFmpeg/VLC where the platform supports it (Windows/winget)
+  -h, --help              Show this help
+
+Update reinstalls the latest pyopenaudio with uv tool when available, then
+pipx, then pip. Existing installs are replaced in place.`);
+}
+
+function runUpdate(argv) {
+    let flags;
+    try {
+        flags = parseSetupArgs(argv);
+    } catch (error) {
+        console.error(error.message);
+        console.error('Run "openaudio update --help" for usage.');
+        return 1;
+    }
+
+    if (flags.help) {
+        printUpdateHelp();
+        return 0;
+    }
+
+    flags.force = true;
+    return runSetup([], { flags, heading: "OpenAudio update" });
+}
+
+function printUninstallHelp() {
+    console.log(`OpenAudio uninstall
+
+Usage:
+  openaudio uninstall
+
+Options:
+  -h, --help              Show this help
+
+Removes the pyopenaudio installation managed by uv tool, pipx, or pip. The
+Bun/npm package launcher itself is removed with your package manager.`);
+}
+
+function parseUninstallArgs(argv) {
+    const flags = { help: false };
+    for (const arg of argv) {
+        if (arg === "--help" || arg === "-h") {
+            flags.help = true;
+        } else {
+            throw new Error(`Unknown uninstall option: ${arg}`);
+        }
+    }
+    return flags;
+}
+
+function forwardCapturedOutput(result) {
+    if (result.stdout) {
+        process.stdout.write(result.stdout);
+    }
+    if (result.stderr) {
+        process.stderr.write(result.stderr);
+    }
+}
+
+function uninstallWithUv(run) {
+    if (!findUv(run)) {
+        return false;
+    }
+    const result = run("uv", ["tool", "uninstall", "pyopenaudio"], { timeout: 0 });
+    if (!result.ok) {
+        return false;
+    }
+    forwardCapturedOutput(result);
+    return true;
+}
+
+function uninstallWithPipx(run) {
+    if (!findPipx(run)) {
+        return false;
+    }
+    const result = run("pipx", ["uninstall", "pyopenaudio"], { timeout: 0 });
+    if (!result.ok) {
+        return false;
+    }
+    forwardCapturedOutput(result);
+    return true;
+}
+
+function uninstallWithPip(python, run) {
+    if (!hasOpenAudio(python, run)) {
+        return false;
+    }
+    const [command, ...args] = pythonCommand(python);
+    const result = run(command, [...args, "-m", "pip", "uninstall", "-y", "pyopenaudio"], {
+        timeout: 0,
+    });
+    if (!result.ok) {
+        return false;
+    }
+    forwardCapturedOutput(result);
+    return true;
+}
+
+function runUninstall(argv, options = {}) {
+    let flags;
+    try {
+        flags = parseUninstallArgs(argv);
+    } catch (error) {
+        console.error(error.message);
+        console.error('Run "openaudio uninstall --help" for usage.');
+        return 1;
+    }
+
+    if (flags.help) {
+        printUninstallHelp();
+        return 0;
+    }
+
+    const run = options.run ?? runCommand;
+    console.log("OpenAudio uninstall\n");
+
+    let removedBy = null;
+    if (uninstallWithUv(run)) {
+        removedBy = "uv";
+    } else if (uninstallWithPipx(run)) {
+        removedBy = "pipx";
+    } else {
+        const { target } = currentTarget(run);
+        const detected = detectPython({ run });
+        const python = target?.python ?? detected.python;
+        if (python && uninstallWithPip(python, run)) {
+            removedBy = `pip (${python.label})`;
+        }
+    }
+
+    if (!removedBy) {
+        console.error("Could not find a pyopenaudio installation to remove with uv, pipx, or pip.");
+        return 1;
+    }
+
+    console.log(`\npyopenaudio uninstalled with ${removedBy}.`);
+    console.log("To remove the package launcher itself:");
+    console.log("  bun remove --global @alphap365/openaudio");
+    console.log("  npm uninstall --global @alphap365/openaudio");
+    return 0;
+}
+
 function runDoctor() {
     const run = runCommand;
     const platform = process.platform;
@@ -490,10 +643,18 @@ module.exports = {
     launcherVersion,
     needsInstall,
     parseSetupArgs,
+    parseUninstallArgs,
     parseVersionTuple,
     printSetupHelp,
+    printUninstallHelp,
+    printUpdateHelp,
     probeTargetVersion,
     runDoctor,
     runSetup,
+    runUninstall,
+    runUpdate,
+    uninstallWithPip,
+    uninstallWithPipx,
+    uninstallWithUv,
     uvToolInstallArgs,
 };
