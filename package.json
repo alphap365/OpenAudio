@@ -3,5 +3,10 @@
   "private": true,
   "workspaces": [
     ".bun"
-  ]
+  ],
+  "scripts": {
+    "test:launcher:bun": "bun test",
+    "test:launcher:node": "npm --prefix .bun test",
+    "pack:launcher": "npm --prefix .bun run create-tarball"
+  }
 }
