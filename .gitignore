@@ -20,8 +20,12 @@ graphify-out/
 graphify/
 
 .mypy_cache/
-.pytest_cache/
-.ruff_cache/
+
+# Tool caches (unified under .cache/ via pyproject.toml)
+.cache/
+
+# Local asset-capture tool (kept untracked)
+scripts/capture_assets.py
 
 .patches/
 .vscode/
