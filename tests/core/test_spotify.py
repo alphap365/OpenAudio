@@ -56,6 +56,26 @@ def test_parse_embed_playlist_skips_null_tracks():
     assert playlist.tracks[0].total_tracks == 2
 
 
+def test_parse_embed_playlist_tolerates_non_string_subtitle():
+    playlist = SpotifyExtractor._parse_embed_playlist(
+        {
+            "name": "Playlist",
+            "trackList": [
+                {
+                    "title": "First",
+                    "subtitle": {"bad": "shape"},
+                    "uri": "spotify:track:abc123",
+                }
+            ],
+        },
+        "https://open.spotify.com/playlist/example",
+    )
+
+    assert playlist.tracks[0].artists == ["Unknown Artist"]
+    assert playlist.tracks[0].source_id == "abc123"
+    assert playlist.tracks[0].source_url == "https://open.spotify.com/track/abc123"
+
+
 def test_parse_embed_playlist_tolerates_missing_track_list():
     playlist = SpotifyExtractor._parse_embed_playlist(
         {"name": "Playlist", "trackList": None},
@@ -123,6 +143,26 @@ def test_spotipyfree_track_maps_metadata_and_cover():
     assert track.release_year == "1998"
     assert track.cover_url == "cover.jpg"
     assert track.source_id == "67Hna13dNDkZvBpTXRIaOJ"
+
+
+def test_spotipyfree_track_tolerates_null_external_urls():
+    item = {
+        "name": "Teardrop",
+        "id": "one",
+        "duration_ms": 330773,
+        "artists": [{"name": "Massive Attack"}],
+        "album": {"name": "Mezzanine", "release_date": "1998-01-01"},
+        "external_urls": None,
+    }
+
+    playlist = SpotifyExtractor._spotipyfree_track(
+        item, "https://open.spotify.com/track/example"
+    )
+
+    assert (
+        playlist.tracks[0].source_url
+        == "https://open.spotify.com/track/example"
+    )
 
 
 def test_spotipyfree_playlist_maps_items_and_falls_back_to_playlist_cover():

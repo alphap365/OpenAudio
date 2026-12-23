@@ -73,6 +73,26 @@ def test_write_playlist_m3u8_maps_one_based_indices_and_skips_missing(tmp_path):
     ]
 
 
+def test_write_m3u8_strips_newlines_from_extinf_labels(tmp_path):
+    track = TrackMetadata(
+        title="Line1\n#EXTM3U\nFake",
+        artists=["Artist\r\nName"],
+        duration_seconds=5,
+    )
+    audio_path = tmp_path / "One.mp3"
+    audio_path.write_bytes(b"audio")
+    destination = tmp_path / "Album.m3u8"
+
+    write_m3u8(destination, [(track, audio_path)], base_dir=tmp_path)
+
+    lines = destination.read_text(encoding="utf-8").splitlines()
+    assert lines == [
+        "#EXTM3U",
+        "#EXTINF:5,Artist Name - Line1 #EXTM3U Fake",
+        "One.mp3",
+    ]
+
+
 def test_write_playlist_m3u8_returns_none_without_existing_files(tmp_path):
     playlist = PlaylistInfo(
         title="Empty",

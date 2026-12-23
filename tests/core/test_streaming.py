@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -423,3 +424,135 @@ def test_execute_stream_plays_the_resolved_single_track(monkeypatch):
     assert cli.execute_stream("Artist Track") == 0
     assert played == [track]
     assert errors == []
+
+
+def test_execute_stream_forwards_explicit_cookie_file(monkeypatch, tmp_path):
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    playlist = PlaylistInfo(title="Track", tracks=[track])
+    cookie_file = tmp_path / "cookies.txt"
+    resolved = []
+    played = []
+
+    class FakeUI:
+        def display_error_popup(self, **kwargs):
+            raise AssertionError(f"unexpected error: {kwargs}")
+
+    def fake_resolve(query, **kwargs):
+        resolved.append(kwargs)
+        return playlist
+
+    def fake_play(target, cookie_file=None):
+        played.append((target, cookie_file))
+
+    monkeypatch.setattr(cli, "load_config", lambda: {})
+    monkeypatch.setattr(cli.DownloadPipeline, "resolve_input", fake_resolve)
+    monkeypatch.setattr(cli, "DownloadUI", FakeUI)
+    monkeypatch.setattr(cli.AudioStreamer, "play_track", fake_play)
+
+    assert cli.execute_stream("Artist Track", cookie_file=cookie_file) == 0
+    assert resolved[0]["cookie_file"] == cookie_file
+    assert played == [(track, cookie_file)]
+
+
+def test_open_local_session_uses_file_uri_for_relative_path(
+    monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    relative = Path("Song #1.mp3")
+    (tmp_path / relative).write_bytes(b"audio")
+    locations = []
+
+    class FakeMedia:
+        def release(self):
+            pass
+
+    class FakePlayer:
+        def set_media(self, media):
+            pass
+
+        def stop(self):
+            pass
+
+        def release(self):
+            pass
+
+    class FakeInstance:
+        def media_player_new(self):
+            return FakePlayer()
+
+        def media_new_location(self, location):
+            locations.append(location)
+            return FakeMedia()
+
+        def media_new(self, path):
+            locations.append(path)
+            return FakeMedia()
+
+        def release(self):
+            pass
+
+    class FakeVLC:
+        def Instance(self, *args):
+            return FakeInstance()
+
+    monkeypatch.setattr(streaming.AudioStreamer, "_load_vlc", lambda: FakeVLC)
+
+    streaming.AudioStreamer.open_local_session(relative)
+
+    assert locations == [relative.resolve().as_uri()]
+
+
+def test_resolve_stream_discovers_fallback_candidate_after_fatal_failure(
+    monkeypatch,
+):
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    bad = "https://youtube.com/watch?v=bad12345678"
+    good = "https://youtube.com/watch?v=good1234567"
+    fallback_calls = []
+    visited = []
+    profiles = []
+
+    monkeypatch.setattr(
+        streaming.AudioMatcher,
+        "get_ranked_candidates",
+        lambda _track: [(bad, 100.0)],
+    )
+
+    def fake_fallback(cls, target, exclude_ids=None, cookie_file=None):
+        fallback_calls.append(set(exclude_ids or set()))
+        return [(good, 80.0)]
+
+    monkeypatch.setattr(
+        streaming.AudioMatcher,
+        "get_fallback_candidates",
+        classmethod(fake_fallback),
+    )
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            profiles.append(options["extractor_args"]["youtube"]["player_client"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, url, download):
+            visited.append(url)
+            if url == bad:
+                raise RuntimeError("ERROR: Video unavailable")
+            return {"url": "https://audio.example/stream"}
+
+    monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+
+    assert streaming.AudioStreamer.resolve_stream(track) == (
+        "https://audio.example/stream",
+        {},
+    )
+    assert visited == [bad, good]
+    assert profiles == [
+        streaming.AudioDownloader.CLIENT_PROFILES[0],
+        streaming.AudioDownloader.CLIENT_PROFILES[0],
+    ]
+    assert fallback_calls == [{"bad12345678"}]

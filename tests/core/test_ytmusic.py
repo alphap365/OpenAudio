@@ -1,3 +1,4 @@
+from openaudio.core import ytmusic as ytmusic_module
 from openaudio.core.models import TrackMetadata
 from openaudio.core.ytmusic import YTMusicResolver, YTMusicSong, YTMusicSource
 
@@ -205,3 +206,77 @@ def test_resolve_sources_returns_ranked_youtube_urls():
     assert ranked[0][0] == "https://www.youtube.com/watch?v=best"
     assert ranked[0][1] > ranked[1][1]
     assert client.calls == [("The Weeknd Blinding Lights", "videos", 20)]
+
+
+def test_resolver_caches_repeated_searches_per_client():
+    client = FakeYTMusic(
+        songs=[
+            {
+                "videoId": "song1",
+                "title": "Blinding Lights",
+                "artists": [{"name": "The Weeknd"}],
+                "duration": "3:20",
+            }
+        ],
+        videos=[
+            {
+                "videoId": "video1",
+                "title": "Blinding Lights",
+                "artists": [{"name": "The Weeknd"}],
+                "duration": "3:20",
+            }
+        ],
+    )
+    resolver = YTMusicResolver(client=client)
+    track = TrackMetadata(
+        title="Blinding Lights",
+        artists=["The Weeknd"],
+        duration_seconds=200,
+    )
+
+    first_songs = resolver.search_songs("The Weeknd Blinding Lights")
+    second_songs = resolver.search_songs("  the weeknd   blinding lights ")
+    resolver.search_sources(track)
+    resolver.search_sources(track)
+
+    assert client.calls == [
+        ("The Weeknd Blinding Lights", "songs", 20),
+        ("The Weeknd Blinding Lights", "videos", 20),
+    ]
+    assert [song.video_id for song in first_songs] == ["song1"]
+    assert first_songs == second_songs
+
+
+def test_default_resolvers_share_cached_search_results(monkeypatch):
+    class FactoryClient(FakeYTMusic):
+        def __init__(self):
+            super().__init__(
+                songs=[
+                    {
+                        "videoId": "song1",
+                        "title": "Song",
+                        "artists": [{"name": "Artist"}],
+                        "duration": "3:00",
+                    }
+                ]
+            )
+
+    created = []
+
+    def factory():
+        client = FactoryClient()
+        created.append(client)
+        return client
+
+    YTMusicResolver.reset()
+    monkeypatch.setattr(ytmusic_module, "YTMusic", factory)
+    try:
+        first = YTMusicResolver()
+        second = YTMusicResolver()
+
+        assert first.search_songs("Artist Song")
+        assert second.search_songs("Artist Song")
+        assert len(created) == 1
+        assert len(created[0].calls) == 1
+    finally:
+        YTMusicResolver.reset()

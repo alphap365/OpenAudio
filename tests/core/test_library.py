@@ -154,6 +154,25 @@ def test_scan_is_incremental_and_keeps_missing_files_in_database(tmp_path, monke
     assert sum(item.missing for item in missing) == 1
 
 
+def test_scan_updates_missing_state_for_external_files(tmp_path):
+    root = tmp_path / "library"
+    root.mkdir()
+    outside = tmp_path / "outside.mp3"
+    outside.write_bytes(b"audio")
+    music = MusicLibrary(root)
+    track_id = music.add_track(_track("External"), outside)
+
+    assert music.get_track(track_id).missing is False
+
+    outside.unlink()
+    music.scan()
+    assert music.get_track(track_id).missing is True
+
+    outside.write_bytes(b"audio")
+    music.scan()
+    assert music.get_track(track_id).missing is False
+
+
 def test_playlist_membership_is_idempotent_and_removal_preserves_order(tmp_path):
     music = MusicLibrary(tmp_path)
     first_id = music.add_track(_track("First", source_id="first"))

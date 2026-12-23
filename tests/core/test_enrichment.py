@@ -5,6 +5,7 @@ from openaudio.core.models import (
     is_missing_album,
     normalize_release_year,
 )
+from openaudio.core.spotify import SpotifyCatalog
 
 
 def _track(**overrides) -> TrackMetadata:
@@ -128,6 +129,19 @@ def test_enrich_requires_live_qualifier_in_candidate(monkeypatch):
     assert track.album == "Single"
 
 
+def test_enrich_rejects_live_candidate_for_studio_track(monkeypatch):
+    track = _track()
+    candidate = _candidate(name="Teardrop (Live)")
+    monkeypatch.setattr(
+        enrichment.SpotifyCatalog,
+        "search_tracks",
+        lambda query, limit=20: [candidate],
+    )
+
+    assert MetadataEnricher.enrich(track) is False
+    assert track.album == "Single"
+
+
 def test_enrich_skips_tracks_that_already_came_from_spotify(monkeypatch):
     track = _track(source_provider="spotify")
 
@@ -148,6 +162,64 @@ def test_enrich_can_be_disabled(monkeypatch):
     monkeypatch.setattr(enrichment.SpotifyCatalog, "search_tracks", fail)
 
     assert MetadataEnricher.enrich(track, enabled=False) is False
+
+
+def test_enrich_reuses_catalog_caches_for_repeated_queries(monkeypatch):
+    SpotifyCatalog.reset()
+
+    class FakeClient:
+        def __init__(self):
+            self.search_calls = 0
+            self.track_calls = 0
+
+        def search(self, query):
+            self.search_calls += 1
+            return {
+                "tracks": {
+                    "items": [
+                        {
+                            "id": "track-one",
+                            "name": "Teardrop",
+                            "duration_ms": 330773,
+                            "artists": [{"name": "Massive Attack"}],
+                            "album": {"name": "Mezzanine"},
+                            "external_ids": {"isrc": ""},
+                        }
+                    ]
+                }
+            }
+
+        def track(self, track_id):
+            self.track_calls += 1
+            return {
+                "id": track_id,
+                "name": "Teardrop",
+                "album": {
+                    "name": "Mezzanine",
+                    "release_date": "1998-04-27",
+                    "images": [
+                        {"url": "cover.jpg", "width": 640, "height": 640}
+                    ],
+                },
+                "external_ids": {"isrc": "GBAAA9800456"},
+            }
+
+    fake = FakeClient()
+    monkeypatch.setattr(SpotifyCatalog, "_client", fake)
+    monkeypatch.setattr(SpotifyCatalog, "MIN_INTERVAL", 0.0)
+    try:
+        for _ in range(2):
+            track = _track()
+            assert MetadataEnricher.enrich(track) is True
+            assert track.album == "Mezzanine"
+            assert track.release_year == "1998"
+            assert track.cover_url == "cover.jpg"
+            assert track.isrc == "GBAAA9800456"
+
+        assert fake.search_calls == 1
+        assert fake.track_calls == 1
+    finally:
+        SpotifyCatalog.reset()
 
 
 def test_deep_false_ignores_year_only_gaps(monkeypatch):

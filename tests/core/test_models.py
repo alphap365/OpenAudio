@@ -1,4 +1,4 @@
-from openaudio.core.models import TrackMetadata
+from openaudio.core.models import TrackMetadata, normalize_release_year
 
 
 def test_track_metadata_derives_artist_fields(track_metadata):
@@ -24,6 +24,11 @@ def test_download_options_build_mp3_quality_arguments(download_options):
         "-b:a",
         "192k",
     ]
+
+
+def test_normalize_release_year_ignores_non_ascii_digits():
+    assert normalize_release_year("²⁰²⁰") is None
+    assert normalize_release_year("2020-01-01") == "2020"
 
 
 def test_download_options_use_default_bitrate_for_aliases(download_options):

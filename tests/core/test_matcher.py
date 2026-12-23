@@ -383,3 +383,42 @@ def test_matcher_honors_resolved_ytmusic_url(monkeypatch):
     ranked = AudioMatcher.get_ranked_candidates(track)
 
     assert ranked[0][0] == "https://www.youtube.com/watch?v=direct12345"
+
+
+def test_fallback_candidates_discover_after_authoritative_url_failure(monkeypatch):
+    track = TrackMetadata(
+        title="Track",
+        artists=["Artist"],
+        source_provider="youtube",
+        youtube_id="abcdefghijk",
+        youtube_url="https://www.youtube.com/watch?v=abcdefghijk",
+    )
+    calls = []
+    fallback = [("https://www.youtube.com/watch?v=fallback123", 75.0)]
+
+    def fake_discover(cls, target, excluded, cookie_file=None):
+        calls.append((target, set(excluded), cookie_file))
+        return fallback
+
+    monkeypatch.setattr(
+        AudioMatcher,
+        "_discover_candidates",
+        classmethod(fake_discover),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.matcher.yt_dlp.YoutubeDL",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("initial authoritative lookup must stay network-free")
+        ),
+    )
+
+    ranked = AudioMatcher.get_ranked_candidates(track)
+    assert ranked == [(track.youtube_url, 100.0)]
+    assert calls == []
+
+    candidates = AudioMatcher.get_fallback_candidates(
+        track, exclude_ids={"abcdefghijk"}, cookie_file="cookies.txt"
+    )
+
+    assert candidates == fallback
+    assert calls == [(track, {"abcdefghijk"}, "cookies.txt")]

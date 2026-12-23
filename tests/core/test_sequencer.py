@@ -156,3 +156,16 @@ def test_filename_collision_coordinator_serializes_concurrent_duplicates(tmp_pat
     assert result == [tmp_path / "Track (2).mp3"]
     assert result[0] is not None
     coordinator.release(result[0])
+
+
+def test_filename_collision_coordinator_discards_failed_reservation(tmp_path):
+    path = tmp_path / "Track.mp3"
+    coordinator = FilenameCollisionCoordinator()
+    first = coordinator.reserve(path, False, lambda path, allow_replace: "skip")
+
+    coordinator.release(first, discard_reservation=True)
+
+    assert (
+        coordinator.reserve(path, False, lambda path, allow_replace: "skip")
+        == path
+    )

@@ -166,3 +166,136 @@ def test_cancelled_download_stops_before_starting_ytdlp(tmp_path, fake_youtube, 
 
     assert fake_youtube.captured_opts is None
     assert not (tmp_path / "Song.mp3").exists()
+
+
+@pytest.mark.parametrize(
+    ("audio_format", "bitrate", "expected"),
+    [
+        ("mp3", "192k", "192"),
+        ("opus", "96k", "96"),
+        ("m4a", "320k", "320"),
+        ("opus", "best", "160"),
+        ("m4a", "best", "256"),
+    ],
+)
+def test_download_honors_requested_lossy_bitrate(
+    tmp_path, fake_youtube, track, audio_format, bitrate, expected
+):
+    fake_youtube.extension = audio_format
+    options = DownloadOptions(format=audio_format, bitrate=bitrate)
+
+    downloader.AudioDownloader.download_audio(
+        track, tmp_path / f"Song.{audio_format}", options
+    )
+
+    assert (
+        fake_youtube.captured_opts["postprocessors"][0]["preferredquality"]
+        == expected
+    )
+
+
+def test_cancel_requested_during_download_does_not_move_file(
+    tmp_path, fake_youtube, track, monkeypatch
+):
+    cancel_event = Event()
+
+    class CancelAfterDownload(FakeYoutubeDL):
+        def download(self, urls):
+            super().download(urls)
+            cancel_event.set()
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", CancelAfterDownload)
+    destination = tmp_path / "Song.mp3"
+
+    with pytest.raises(DownloadCancelled, match="cancelled"):
+        downloader.AudioDownloader.download_audio(
+            track,
+            destination,
+            DownloadOptions(cancel_event=cancel_event),
+        )
+
+    assert not destination.exists()
+
+
+def test_final_client_profile_failure_does_not_back_off(
+    tmp_path, track, monkeypatch
+):
+    sleeps = []
+
+    class AlwaysFailingYoutubeDL:
+        def __init__(self, options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def download(self, urls):
+            raise RuntimeError("profile failed")
+
+    monkeypatch.setattr(
+        downloader.yt_dlp, "YoutubeDL", AlwaysFailingYoutubeDL
+    )
+    monkeypatch.setattr(downloader.time, "sleep", sleeps.append)
+
+    with pytest.raises(RuntimeError, match="Download failed"):
+        downloader.AudioDownloader.download_audio(
+            track, tmp_path / "Song.mp3", DownloadOptions(rate_limit_delay=2.0)
+        )
+
+    assert len(sleeps) == len(downloader.AudioDownloader.CLIENT_PROFILES) - 1
+
+
+def test_fatal_candidate_error_skips_remaining_profiles_and_backoff(
+    tmp_path, track, monkeypatch
+):
+    attempts = []
+    sleeps = []
+
+    class FatalYoutubeDL:
+        def __init__(self, options):
+            attempts.append(
+                options["extractor_args"]["youtube"]["player_client"]
+            )
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def download(self, urls):
+            raise RuntimeError("ERROR: Video unavailable")
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", FatalYoutubeDL)
+    monkeypatch.setattr(downloader.time, "sleep", sleeps.append)
+
+    with pytest.raises(RuntimeError, match="Video unavailable"):
+        downloader.AudioDownloader.download_audio(
+            track,
+            tmp_path / "Song.mp3",
+            DownloadOptions(rate_limit_delay=2.0),
+        )
+
+    assert attempts == [downloader.AudioDownloader.CLIENT_PROFILES[0]]
+    assert sleeps == []
+
+
+def test_is_candidate_fatal_error_walks_wrapped_exceptions():
+    wrapped = RuntimeError("download failed")
+    wrapped.__cause__ = RuntimeError("This video is private")
+
+    assert downloader.is_candidate_fatal_error(wrapped) is True
+    assert downloader.is_candidate_fatal_error(
+        RuntimeError("Sign in to confirm you're not a bot")
+    ) is False
+
+
+def test_download_enables_concurrent_fragments(tmp_path, fake_youtube, track):
+    downloader.AudioDownloader.download_audio(
+        track, tmp_path / "Song.mp3", DownloadOptions()
+    )
+
+    assert fake_youtube.captured_opts["concurrent_fragment_downloads"] > 1

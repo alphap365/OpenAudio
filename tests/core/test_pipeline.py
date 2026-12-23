@@ -9,7 +9,8 @@ from openaudio.core.models import (
     TrackMetadata,
     TrackStatus,
 )
-from openaudio.core.pipeline import DownloadPipeline
+from openaudio.core.downloader import AudioDownloader
+from openaudio.core.pipeline import DownloadFailedError, DownloadPipeline
 from openaudio.core.sequencer import FilenameCollisionCoordinator
 
 
@@ -345,6 +346,186 @@ def test_process_track_replaces_existing_file_when_user_chooses_replace(
     assert result == destination
     assert prompt_calls == [(destination, True)]
     assert destination.read_bytes().startswith(b"replacement audio")
+
+
+def test_process_track_failed_download_releases_reserved_filename(
+    monkeypatch, tmp_path
+):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    track = TrackMetadata(
+        title="Track",
+        artists=["Artist"],
+        source_provider="youtube",
+        youtube_url="https://www.youtube.com/watch?v=track1234567",
+    )
+    attempts = []
+
+    def fake_download(cls, track, dest_path, options, **kwargs):
+        attempts.append(dest_path)
+        if len(attempts) == 1:
+            raise RuntimeError("network unavailable")
+        dest_path.write_bytes(b"a" * 100_001)
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioMatcher.get_fallback_candidates",
+        classmethod(lambda cls, track, exclude_ids=None, cookie_file=None: []),
+    )
+    prompt_calls = []
+    coordinator = FilenameCollisionCoordinator()
+
+    with pytest.raises(RuntimeError, match="network unavailable"):
+        DownloadPipeline.process_track(
+            track,
+            options,
+            collision_coordinator=coordinator,
+            collision_prompt=lambda path, allow_replace: (
+                prompt_calls.append(path) or "skip"
+            ),
+        )
+
+    result = DownloadPipeline.process_track(
+        track,
+        options,
+        collision_coordinator=coordinator,
+        collision_prompt=lambda path, allow_replace: (
+            prompt_calls.append(path) or "skip"
+        ),
+    )
+
+    assert result == tmp_path / "Track.mp3"
+    # The first attempt released its reservation and the next process_track
+    # run claimed the same filename cleanly.
+    assert prompt_calls == []
+    assert attempts == [result, result]
+
+
+@pytest.mark.parametrize(
+    "first_error",
+    ["Video unavailable", "network unavailable"],
+)
+def test_process_track_discovers_fallback_after_candidate_failure(
+    monkeypatch, tmp_path, first_error
+):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    bad = "https://www.youtube.com/watch?v=bad12345678"
+    good = "https://www.youtube.com/watch?v=good1234567"
+    track = TrackMetadata(
+        title="Track",
+        artists=["Artist"],
+        source_provider="youtube",
+        youtube_url=bad,
+        youtube_id="bad12345678",
+    )
+    fallback_calls = []
+    attempts = []
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioMatcher.get_ranked_candidates",
+        classmethod(lambda cls, target, cookie_file=None: [(bad, 100.0)]),
+    )
+
+    def fake_fallback(cls, target, exclude_ids=None, cookie_file=None):
+        fallback_calls.append(set(exclude_ids or set()))
+        return [(good, 90.0)]
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioMatcher.get_fallback_candidates",
+        classmethod(fake_fallback),
+    )
+
+    def fake_download(cls, target, dest_path, opts, stream_url=None, **kwargs):
+        attempts.append(stream_url)
+        if stream_url == bad:
+            raise RuntimeError(first_error)
+        dest_path.write_bytes(b"a" * (AudioDownloader.MIN_VALID_FILE_SIZE + 1))
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+
+    result = DownloadPipeline.process_track(track, options)
+
+    assert result.exists()
+    assert attempts == [bad, good]
+    assert fallback_calls == [{"bad12345678"}]
+    assert track.youtube_url == good
+    assert track.youtube_id == "good1234567"
+
+
+def test_process_track_records_all_attempts_when_download_fails(
+    monkeypatch, tmp_path
+):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+    )
+    bad = "https://www.youtube.com/watch?v=bad12345678"
+    also_bad = "https://www.youtube.com/watch?v=bad22345678"
+    track = TrackMetadata(title="Track", artists=["Artist"])
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioMatcher.get_ranked_candidates",
+        classmethod(
+            lambda cls, target, cookie_file=None: [(bad, 100.0), (also_bad, 90.0)]
+        ),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioMatcher.get_fallback_candidates",
+        classmethod(lambda cls, target, exclude_ids=None, cookie_file=None: []),
+    )
+
+    def fail_download(cls, target, dest_path, opts, stream_url=None, **kwargs):
+        raise RuntimeError(f"{stream_url} unavailable")
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fail_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+
+    with pytest.raises(DownloadFailedError) as exc_info:
+        DownloadPipeline.process_track(track, options)
+
+    assert [url for url, _ in exc_info.value.attempts] == [bad, also_bad]
+    assert "unavailable" in str(exc_info.value)
 
 
 def test_process_track_saves_lrc_when_enabled(monkeypatch, tmp_path):

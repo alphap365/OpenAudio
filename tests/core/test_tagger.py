@@ -101,3 +101,28 @@ def test_fill_missing_metadata_preserves_existing_tags_and_artwork(monkeypatch, 
     assert tags["picture"] == [b"existing artwork"]
     assert tags["custom"] == ["keep"]
     assert audio.saved
+
+
+def test_tag_m4a_freeform_isrc_uses_bytes(monkeypatch, tmp_path):
+    path = tmp_path / "song.m4a"
+    path.write_bytes(b"audio")
+    instances = []
+
+    class FakeMP4(dict):
+        def __init__(self, file_path):
+            super().__init__()
+            instances.append(self)
+
+        def save(self):
+            pass
+
+    monkeypatch.setattr("openaudio.core.tagger.MP4", FakeMP4)
+    track = TrackMetadata(
+        title="Song",
+        artists=["Artist"],
+        isrc="USABC1234567",
+    )
+
+    AudioTagger._tag_m4a(path, track, None, "image/jpeg", None)
+
+    assert instances[0]["----:com.apple.iTunes:ISRC"] == [b"USABC1234567"]

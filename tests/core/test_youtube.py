@@ -1,3 +1,5 @@
+import pytest
+
 from openaudio.core import youtube
 from openaudio.core.youtube import YouTubeExtractor
 
@@ -56,3 +58,81 @@ def test_parse_video_id_supports_common_url_shapes():
         == "abcdefghijk"
     )
     assert YouTubeExtractor.parse_video_id("https://www.youtube.com/playlist?list=PL1") is None
+
+
+def test_youtube_playlist_without_playable_entries_is_rejected(monkeypatch):
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {
+                "title": "Playlist",
+                "entries": [{"title": "Deleted"}, None],
+            }
+
+    monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", FakeYDL)
+
+    with pytest.raises(ValueError, match="No playable tracks"):
+        YouTubeExtractor.get_metadata(
+            "https://www.youtube.com/playlist?list=PL1"
+        )
+
+
+def test_youtube_metadata_falls_back_to_release_and_upload_dates(monkeypatch):
+    class SingleYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {
+                "title": "Artist - Track",
+                "uploader": "Artist",
+                "release_date": "2019-04-01",
+            }
+
+    class PlaylistYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {
+                "title": "Playlist",
+                "entries": [
+                    {
+                        "id": "abcdefghijk",
+                        "title": "Artist - Track",
+                        "upload_date": "20200102",
+                    }
+                ],
+            }
+
+    monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", SingleYDL)
+    single = YouTubeExtractor.get_metadata(
+        "https://www.youtube.com/watch?v=abcdefghijk"
+    )
+    assert single.tracks[0].release_year == "2019"
+
+    monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", PlaylistYDL)
+    playlist = YouTubeExtractor.get_metadata(
+        "https://www.youtube.com/playlist?list=PL1"
+    )
+    assert playlist.tracks[0].release_year == "2020"

@@ -188,3 +188,50 @@ def test_get_download_options_reads_fill_missing_metadata(monkeypatch):
     )
 
     assert config.get_download_options().fill_missing_metadata is False
+
+
+def test_load_config_normalizes_all_boolean_settings(config_file):
+    config_file.write_text(
+        json.dumps(
+            {
+                "sequential_naming": "false",
+                "fetch_lyrics": "0",
+                "romanize_lyrics": "no",
+                "save_lrc": "yes",
+                "embed_cover": "off",
+                "overwrite": "true",
+                "fill_missing_metadata": "false",
+                "save_m3u": "1",
+                "mobile_mode": "false",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = config.load_config()
+
+    assert loaded["sequential_naming"] is False
+    assert loaded["fetch_lyrics"] is False
+    assert loaded["romanize_lyrics"] is False
+    assert loaded["save_lrc"] is True
+    assert loaded["embed_cover"] is False
+    assert loaded["overwrite"] is True
+    assert loaded["fill_missing_metadata"] is False
+    assert loaded["save_m3u"] is True
+    assert loaded["mobile_mode"] is False
+
+
+def test_get_download_options_coerces_boolean_overrides(monkeypatch):
+    monkeypatch.setattr(
+        config,
+        "load_config",
+        lambda: {**config.DEFAULT_CONFIG, "overwrite": False},
+    )
+
+    options = config.get_download_options(
+        {"overwrite": "false", "fetch_lyrics": "0", "save_lrc": "true"}
+    )
+
+    assert options.overwrite is False
+    assert options.fetch_lyrics is False
+    assert options.save_lrc is True
