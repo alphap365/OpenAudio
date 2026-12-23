@@ -88,9 +88,6 @@
   <img src="docs/assets/cards/settings.webp" alt="Settings tab: persistent configuration" width="49%" />
 </p>
 
-> [!NOTE]
-> OpenAudio is based on and is a copy of the [radiantfalcon/OpenTunes](https://github.com/radiantfalcon/OpenTunes) codebase, updated and maintained for use as OpenAudio.
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/divider-dark.webp" />
@@ -480,9 +477,6 @@ uv run ty check                       # type check
 bun run test:launcher:bun             # launcher tests (Bun)
 bun run test:launcher:node            # launcher tests (Node.js)
 ```
-
-> [!NOTE]
-> Screenshots, icons, cards, diagrams, and brand assets regenerate from seeded real track metadata and cached cover art with `scripts/capture_assets.py`; see the [asset palette & inventory](docs/assets/PALETTE.md). Read [Contributing](CONTRIBUTING.md) before opening a PR and check [system dependencies](docs/developer/system-dependencies.md) on a new platform.
 
 <p align="center">
   <picture>
