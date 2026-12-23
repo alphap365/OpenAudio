@@ -1,0 +1,145 @@
+[Home](../README.md) · [Install](../getting-started/installation.md) · [TUI](../user-guide/tui.md) · [CLI](../user-guide/cli.md) · [Config](../user-guide/configuration.md) · [FAQ](../user-guide/faq.md) · [Developers](architecture.md)
+
+# Components
+
+*The module map.*
+
+[Docs](../README.md) › Developer › **Components**
+
+---
+
+This page maps the source package to its primary responsibilities. Paths are relative to `src/openaudio`.
+
+<table width="100%" align="center">
+<thead>
+<tr>
+<th align="center">Component</th>
+<th align="center">Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td align="center"><code>main.py</code></td>
+<td align="center">CLI argument parsing, quality normalization, and application-mode selection</td>
+</tr>
+<tr>
+<td align="center"><code>core/config.py</code></td>
+<td align="center">Configuration persistence and creation of <code>DownloadOptions</code></td>
+</tr>
+<tr>
+<td align="center"><code>core/batch.py</code></td>
+<td align="center">Read batch input files of links and song queries</td>
+</tr>
+<tr>
+<td align="center"><code>core/models.py</code></td>
+<td align="center"><code>TrackMetadata</code>, <code>PlaylistInfo</code>, <code>DownloadOptions</code>, <code>DownloadProgress</code>, and <code>TrackStatus</code></td>
+</tr>
+<tr>
+<td align="center"><code>core/pipeline.py</code></td>
+<td align="center">Resolve inputs, dispatch catalog searches, enrich metadata, and process tracks end to end</td>
+</tr>
+<tr>
+<td align="center"><code>core/spotify.py</code></td>
+<td align="center">Spotify URL parsing, credential-free catalog search, and playlist, album, artist, and track metadata extraction</td>
+</tr>
+<tr>
+<td align="center"><code>core/ytmusic.py</code></td>
+<td align="center">YTMusic search, canonical recording resolution, and song/source lookup</td>
+</tr>
+<tr>
+<td align="center"><code>core/youtube.py</code></td>
+<td align="center">YouTube URL parsing and video or playlist metadata extraction</td>
+</tr>
+<tr>
+<td align="center"><code>core/sources.py</code></td>
+<td align="center">SoundCloud and Bandcamp metadata resolution through yt-dlp</td>
+</tr>
+<tr>
+<td align="center"><code>core/matcher.py</code></td>
+<td align="center">Find and rank YouTube audio candidates, preferring canonical YTMusic results</td>
+</tr>
+<tr>
+<td align="center"><code>core/enrichment.py</code></td>
+<td align="center">Fill missing album, year, cover, artist, and duration metadata from Spotify without overwriting values</td>
+</tr>
+<tr>
+<td align="center"><code>core/downloader.py</code></td>
+<td align="center">Download and convert audio with yt-dlp, including retries and fallback candidates</td>
+</tr>
+<tr>
+<td align="center"><code>core/archive.py</code></td>
+<td align="center">Persistent text archive of downloaded tracks used to skip repeats</td>
+</tr>
+<tr>
+<td align="center"><code>core/library.py</code></td>
+<td align="center">SQLite library indexing, favorites, playlists, and artist aggregations</td>
+</tr>
+<tr>
+<td align="center"><code>core/m3u.py</code></td>
+<td align="center">Write extended <code>.m3u8</code> playlists for multi-track downloads</td>
+</tr>
+<tr>
+<td align="center"><code>core/ytdlp_utils.py</code></td>
+<td align="center">Shared yt-dlp option helpers such as cookie-file handling</td>
+</tr>
+<tr>
+<td align="center"><code>core/streaming.py</code></td>
+<td align="center">Resolve playable audio URLs and manage python-vlc/LibVLC playback sessions</td>
+</tr>
+<tr>
+<td align="center"><code>core/lyrics.py</code></td>
+<td align="center">Fetch lyrics and write synced <code>.lrc</code> files</td>
+</tr>
+<tr>
+<td align="center"><code>core/romanize.py</code></td>
+<td align="center">Convert non-Latin lyrics to readable Latin script</td>
+</tr>
+<tr>
+<td align="center"><code>core/tagger.py</code></td>
+<td align="center">Write audio metadata, artwork, and lyrics for supported formats</td>
+</tr>
+<tr>
+<td align="center"><code>core/sequencer.py</code></td>
+<td align="center">Build output folders and filenames from naming templates</td>
+</tr>
+<tr>
+<td align="center"><code>ui/cli.py</code></td>
+<td align="center">Terminal diagnostics, download orchestration, and single-track CLI streaming</td>
+</tr>
+<tr>
+<td align="center"><code>ui/mobile.py</code></td>
+<td align="center">Compact prompt-based interface for narrow terminals and Termux</td>
+</tr>
+<tr>
+<td align="center"><code>ui/progress.py</code></td>
+<td align="center">Shared download status and progress presentation</td>
+</tr>
+<tr>
+<td align="center"><code>ui/tui/</code></td>
+<td align="center">Full-screen Textual application package: <code>app.py</code> shell and tab dispatch, one mixin module per tab (<code>download.py</code>, <code>search.py</code>, <code>stream.py</code>, <code>library.py</code>, <code>settings.py</code>), plus <code>queue.py</code> (the pure playback queue model) and shared <code>widgets.py</code>, <code>styles.py</code>, and <code>artwork.py</code> (cover fetching/decoding; rendered via textual-image)</td>
+</tr>
+<tr>
+<td align="center"><code>utils/formatting.py</code></td>
+<td align="center">Filename sanitization and display formatting</td>
+</tr>
+<tr>
+<td align="center"><code>utils/system.py</code></td>
+<td align="center">Platform detection, FFmpeg checks, network checks, and default music-directory selection</td>
+</tr>
+</tbody>
+</table>
+
+## Main data objects
+
+- `PlaylistInfo` groups the source metadata and tracks for a single input.
+- `TrackMetadata` carries identifying information used for matching, download, and tagging.
+- `DownloadOptions` contains output format, quality, folder, lyrics, metadata-fill, concurrency, archive, M3U export, and yt-dlp cookie settings.
+- `DownloadProgress` reports a track's current status and output path to the UI.
+
+The package-root functions are listed in the [Python API guide](python-api.md).
+
+---
+
+**← Previous** [🏗️ Architecture](architecture.md) &nbsp;&nbsp;·&nbsp;&nbsp; **Next →** [🐍 Python API](python-api.md)
+
+[🏠 Docs home](../README.md) · [OpenAudio](../../README.md) · [Report an issue](https://github.com/alphap365/openaudio/issues)

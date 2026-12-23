@@ -1,11 +1,19 @@
+[Home](README.md) · [Install](getting-started/installation.md) · [TUI](user-guide/tui.md) · [CLI](user-guide/cli.md) · [Config](user-guide/configuration.md) · [FAQ](user-guide/faq.md) · [Developers](developer/architecture.md)
+
 # Changelog
+
+*What changed, release by release.*
+
+[Docs](README.md) › Project › **Changelog**
+
+---
 
 All notable changes to OpenAudio are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.6] - 2026-12-23
 
 ### Added
 
@@ -37,6 +45,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Root `package.json`, `bunfig.toml`, and `bun.lock` wire `.bun/` up as a Bun
   workspace with `test:launcher:bun`, `test:launcher:node`, and `pack:launcher`
   scripts.
+- Documentation restructured into `docs/getting-started/`, `docs/user-guide/`,
+  and `docs/developer/`, with a slimmed root README that showcases fresh
+  light/dark themed screenshots, centered architecture diagrams, captioned
+  screenshot cards, a full five-tab tour using real *After Hours* metadata and
+  cover art, a centered hero banner, animated multi-ribbon wave dividers, and
+  local dark/light platform badges for the **Available On** table. All imagery
+  shares the TUI palette (see `docs/assets/PALETTE.md`) and regenerates with
+  `scripts/capture_assets.py`.
+- Regression coverage was split into focused core and TUI test modules and
+  expanded for metadata/config coercion, download fallback and caching,
+  cancellation, teardown, worker callbacks, and CLI cookie forwarding.
 
 ### Changed
 
@@ -50,7 +69,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - The PyPI publish workflow was renamed from `publish.yml` to
   `pypi-publish.yml` (workflow name: `Publish pypi`).
 - The root `.gitignore` now ignores `node_modules/` instead of
-  `npm/node_modules/`.
+  `npm/node_modules/`, and ignores `.cache` plus the local asset-capture
+  script. Pytest and Ruff caches share the `.cache/` directory.
+- Downloads enable concurrent fragment fetching, honor requested lossy
+  bitrates, and use FLAC compression level 5 for faster encoding. YT Music
+  searches are cached and reuse a shared client.
+- The TUI highlights the active tab with the brand colour and renders the
+  played portion of the seek bar with a sky-to-green gradient.
 
 ### Fixed
 
@@ -59,10 +84,29 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   song queries. Direct invocations handle `doctor` as diagnostics and `help` as
   CLI help, while `setup`, `update`, and `uninstall` print launcher guidance;
   use `--search` to download a song with one of those names.
-- Documentation renamed `docs/npm.md` to `docs/package.md` and now covers both
+- Documentation renamed `docs/npm.md` to `docs/developer/package.md` and now covers both
   Bun (suggested) and npm installation and development workflows. The CLI flag
   tables also document the existing `--bitrate`, `--multi`, `--simple`,
   `--tui`, and `--diagnostics` aliases.
+- Boolean settings loaded from config now coerce string and `None` values
+  safely, and release years reject non-ASCII digits.
+- Library rescans refresh the missing state of external files; M3U labels
+  strip control characters; MP4 ISRC atoms are encoded as bytes; malformed
+  Spotify payloads are tolerated; metadata qualifier matching is stricter; and
+  empty YouTube playlists are rejected.
+- Download failures now classify candidate-fatal source errors so pointless
+  retries and backoff are skipped, expand replacement fallback candidates with
+  deduplication and attempt diagnostics after an authoritative source fails,
+  and avoid finalizing files when cancellation arrives during download. Local
+  file URIs and VLC cleanup are handled safely, and filename reservations from
+  failed downloads are released for reuse.
+- `--cookie-file` is forwarded into stream mode and the explicit cookie file
+  is used for resolution and playback, falling back to config.
+- TUI shutdown cancels active download and search work, guards worker-to-UI
+  callbacks during teardown, swallows VLC close failures, closes stream
+  sessions when UI dispatch is aborted, ignores stale live-search results,
+  handles download cancellation cleanly, and schedules awaited lyric-widget
+  cleanup.
 
 ## [1.1.5] - 2026-12-16
 
@@ -329,11 +373,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Resolved Ruff lint failures and renamed an ambiguous local variable.
 
-[Unreleased]: https://github.com/alphap365/OpenAudio/compare/v1.1.5...HEAD
-[1.1.5]: https://github.com/alphap365/OpenAudio/compare/v1.1.4...v1.1.5
-[1.1.4]: https://github.com/alphap365/OpenAudio/compare/v1.1.3...v1.1.4
-[1.1.3]: https://github.com/alphap365/OpenAudio/compare/v1.1.2...v1.1.3
-[1.1.2]: https://github.com/alphap365/OpenAudio/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/alphap365/OpenAudio/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/alphap365/OpenAudio/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/alphap365/OpenAudio/releases/tag/v1.0.0
+[Unreleased]: https://github.com/alphap365/openaudio/compare/v1.1.6...HEAD
+[1.1.6]: https://github.com/alphap365/openaudio/compare/v1.1.5...v1.1.6
+[1.1.5]: https://github.com/alphap365/openaudio/compare/v1.1.4...v1.1.5
+[1.1.4]: https://github.com/alphap365/openaudio/compare/v1.1.3...v1.1.4
+[1.1.3]: https://github.com/alphap365/openaudio/compare/v1.1.2...v1.1.3
+[1.1.2]: https://github.com/alphap365/openaudio/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/alphap365/openaudio/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/alphap365/openaudio/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/alphap365/openaudio/releases/tag/v1.0.0
+
+---
+
+[🏠 Docs home](README.md) · [OpenAudio](../README.md) · [Report an issue](https://github.com/alphap365/openaudio/issues)

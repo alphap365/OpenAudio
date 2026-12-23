@@ -186,7 +186,9 @@ def test_stream_ready_shows_centered_artwork_and_metadata(monkeypatch):
             app._on_stream_ready(FakeSession(), track, app._stream_generation)
 
             art = app.query_one("#stream-art", AlbumArt)
-            await _wait_for(pilot, lambda: not art.has_class("hidden"))
+            await _wait_for(
+                pilot, lambda: not art.has_class("hidden") and art.region.width > 0
+            )
             assert not art.has_class("hidden")
 
             assert app.query_one("#stream-header", Label).render().plain == (
