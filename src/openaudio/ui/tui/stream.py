@@ -188,16 +188,17 @@ class StreamTabMixin:
             session.play()
             session.wait_until_playing()
             if generation != self._stream_generation:
-                session.close()
+                self._close_stream_session(session)
                 return
-            self.app.call_from_thread(
+            if not self._call_ui(
                 self._on_stream_ready, session, track, generation, path
-            )
+            ):
+                self._close_stream_session(session)
+                return
             session = None
         except Exception as exc:
-            if session is not None:
-                session.close()
-            self.app.call_from_thread(self._on_stream_error, str(exc), generation)
+            self._close_stream_session(session)
+            self._call_ui(self._on_stream_error, str(exc), generation)
 
     @work(thread=True)
     def run_stream_worker(
@@ -234,10 +235,10 @@ class StreamTabMixin:
             session.play()
             session.wait_until_playing()
             if generation != self._stream_generation:
-                session.close()
+                self._close_stream_session(session)
                 return
 
-            self.app.call_from_thread(
+            if not self._call_ui(
                 self._on_stream_ready,
                 session,
                 track,
@@ -245,14 +246,13 @@ class StreamTabMixin:
                 None,
                 queue_tracks,
                 queue_source,
-            )
+            ):
+                self._close_stream_session(session)
+                return
             session = None
         except Exception as exc:
-            if session is not None:
-                session.close()
-            self.app.call_from_thread(
-                self._on_stream_error, str(exc), generation
-            )
+            self._close_stream_session(session)
+            self._call_ui(self._on_stream_error, str(exc), generation)
 
     def _on_stream_ready(
         self: "OpenAudioApp",
@@ -264,7 +264,7 @@ class StreamTabMixin:
         queue_source: str = "Direct input",
     ) -> None:
         if generation != self._stream_generation:
-            session.close()
+            self._close_stream_session(session)
             return
 
         self.stream_session = session
@@ -355,7 +355,7 @@ class StreamTabMixin:
             if rendered is None:
                 rendered = placeholder_cover()
             self._stream_art_cache[cache_key] = rendered
-        self.app.call_from_thread(
+        self._call_ui(
             self._on_stream_artwork_ready, rendered, generation, columns, rows
         )
 
@@ -400,7 +400,7 @@ class StreamTabMixin:
             lines = LyricsFetcher.parse_lrc(synced_lyrics)
         except Exception:
             plain_lyrics, lines = None, []
-        self.app.call_from_thread(
+        self._call_ui(
             self._on_stream_lyrics_ready, lines, plain_lyrics, generation
         )
 
@@ -606,8 +606,33 @@ class StreamTabMixin:
         toggle.add_class("hidden")
         full = self.query_one("#stream-lyrics-full", VerticalScroll)
         full.add_class("hidden")
-        full.remove_children()
+        self._clear_stream_lyrics_widgets(full)
         self.call_after_refresh(self._scroll_stream_card_to_top)
+
+    def _clear_stream_lyrics_widgets(
+        self: "OpenAudioApp", full: VerticalScroll
+    ) -> None:
+        async def clear() -> None:
+            try:
+                await full.remove_children()
+            except Exception:
+                logger.debug("Could not clear lyric widgets", exc_info=True)
+
+        try:
+            self.run_worker(
+                clear, group="stream-lyrics-view", exclusive=True
+            )
+        except Exception:
+            logger.debug("Could not schedule lyric cleanup", exc_info=True)
+
+    @staticmethod
+    def _close_stream_session(session: Optional[VLCStreamSession]) -> None:
+        if session is None:
+            return
+        try:
+            session.close()
+        except Exception:
+            logger.warning("Could not close stream session", exc_info=True)
 
     def _detach_stream_session(self: "OpenAudioApp") -> Optional[Exception]:
         session = self.stream_session
@@ -721,7 +746,10 @@ class StreamTabMixin:
                     "CANCELLED" if was_loading else "STOPPED", "idle"
                 )
         elif close_error:
-            raise close_error
+            # Explicit stop (update_ui=True) surfaces the problem in the status
+            # bar. Teardown paths must never fail to exit because a VLC handle
+            # was already invalid.
+            logger.warning("Could not close stream session: %s", close_error)
 
     def _refresh_stream_progress(self: "OpenAudioApp") -> None:
         session = self.stream_session

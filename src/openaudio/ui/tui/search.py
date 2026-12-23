@@ -35,13 +35,48 @@ class SearchTabMixin:
         except asyncio.CancelledError:
             pass
 
+    def execute_live_search(self: "OpenAudioApp", query: str):
+        """Start a live search and return the Textual worker handling it."""
+        self._search_generation = getattr(self, "_search_generation", 0) + 1
+        generation = self._search_generation
+        return self._run_live_search(query, generation)
+
+    def _set_search_status_if_current(
+        self: "OpenAudioApp", generation: int, message: str, tone: str = "idle"
+    ) -> None:
+        if generation != self._search_generation:
+            return
+        self._set_search_status(message, tone)
+
+    def _update_search_table_if_current(
+        self: "OpenAudioApp",
+        generation: int,
+        results: List[dict],
+        status_message: str | None = None,
+        tone: str | None = None,
+        tooltip: str | None = None,
+    ) -> None:
+        if generation != self._search_generation:
+            return
+        self._update_search_table(results, status_message, tone, tooltip)
+
+    def _on_search_error_if_current(
+        self: "OpenAudioApp", generation: int, message: str
+    ) -> None:
+        if generation != self._search_generation:
+            return
+        self._on_search_error(message)
+
     @work(thread=True)
-    def execute_live_search(self: "OpenAudioApp", query: str) -> None:
+    def _run_live_search(
+        self: "OpenAudioApp", query: str, generation: int
+    ) -> None:
         local_results = []
         local_error = None
         try:
-            self.app.call_from_thread(
-                self._set_search_status,
+            self._call_ui(
+                self._set_search_status_if_current,
+                generation,
                 "SEARCHING LOCAL LIBRARY AND CATALOG...",
                 "busy",
             )
@@ -93,19 +128,23 @@ class SearchTabMixin:
                     f"{len(results) - len(local_results)} ONLINE RESULTS · "
                     "LOCAL LIBRARY UNAVAILABLE"
                 )
-                self.app.call_from_thread(
-                    self._update_search_table,
+                self._call_ui(
+                    self._update_search_table_if_current,
+                    generation,
                     results,
                     status,
                     "error",
                     local_error,
                 )
             else:
-                self.app.call_from_thread(self._update_search_table, results)
+                self._call_ui(
+                    self._update_search_table_if_current, generation, results
+                )
         except Exception as exc:
             if local_results:
-                self.app.call_from_thread(
-                    self._update_search_table,
+                self._call_ui(
+                    self._update_search_table_if_current,
+                    generation,
                     local_results,
                     f"{len(local_results)} LOCAL RESULTS · CATALOG UNAVAILABLE",
                     "error",
@@ -115,7 +154,9 @@ class SearchTabMixin:
                 message = str(exc)
                 if local_error:
                     message = f"LOCAL LIBRARY FAILED: {local_error}; {message}"
-                self.app.call_from_thread(self._on_search_error, message)
+                self._call_ui(
+                    self._on_search_error_if_current, generation, message
+                )
 
     @staticmethod
     def _local_search_result(item: LibraryItem) -> dict:

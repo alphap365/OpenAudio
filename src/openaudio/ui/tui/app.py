@@ -1,9 +1,10 @@
 """Textual application shell: layout, tabs, and event dispatch."""
 
 import asyncio
+import logging
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image as PILImage
 from rich.text import Text
@@ -38,6 +39,8 @@ from .settings import SettingsTabMixin
 from .stream import StreamTabMixin
 from .styles import BANNER_BLOCK, CSS as APP_CSS
 from .widgets import AlbumArt, LyricLine, SeekBar
+
+logger = logging.getLogger(__name__)
 
 class OpenAudioApp(
     StreamTabMixin,
@@ -92,6 +95,7 @@ class OpenAudioApp(
         super().__init__()
         self.config = load_config()
         self.download_options = get_download_options()
+        self._shutting_down = False
         self.is_downloading = False
         self.download_cancel_event: Optional[threading.Event] = None
         self.download_pause_event: Optional[threading.Event] = None
@@ -126,6 +130,7 @@ class OpenAudioApp(
         self._stream_lyrics_expanded = False
         self._stream_art_cache: Dict[str, PILImage.Image] = {}
         self.search_debounce_task: Optional[asyncio.Task] = None
+        self._search_generation = 0
         self.search_results_cache: List[dict] = []
         self._settings_status_timer = None
         self._activity_status = "READY"
@@ -807,9 +812,57 @@ class OpenAudioApp(
             return
         self.delete_selected_playlist()
 
+    def _call_ui(
+        self: "OpenAudioApp",
+        callback: Callable[..., Any],
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool:
+        """Run a UI callback from a worker thread, ignoring teardown races.
+
+        Returns False when the app is shutting down and the callback was not
+        invoked, so callers can release resources that the UI would own.
+        """
+        if self._shutting_down or not self.is_running:
+            return False
+        try:
+            self.call_from_thread(callback, *args, **kwargs)
+            return True
+        except Exception:
+            # The app can finish shutting down between the check and the
+            # dispatch. Losing a late progress/status update is harmless; an
+            # unhandled worker exception during teardown is not.
+            logger.debug("Dropped UI callback during shutdown", exc_info=True)
+            return False
+
+    def _cancel_background_work(self: "OpenAudioApp") -> None:
+        self._shutting_down = True
+        cancel_event = self.download_cancel_event
+        if cancel_event is not None:
+            cancel_event.set()
+        pause_event = self.download_pause_event
+        if pause_event is not None:
+            pause_event.clear()
+        debounce = self.search_debounce_task
+        if debounce is not None and not debounce.done():
+            debounce.cancel()
+        self.search_debounce_task = None
+        timer = getattr(self, "_settings_status_timer", None)
+        if timer is not None:
+            try:
+                timer.stop()
+            except Exception:
+                pass
+            self._settings_status_timer = None
+
     def action_quit_app(self) -> None:
+        self._cancel_background_work()
         self.stop_stream(update_ui=False)
         self.exit()
+
+    def on_unmount(self) -> None:
+        self._cancel_background_work()
+        self.stop_stream(update_ui=False)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         btn_id = event.button.id
@@ -1045,9 +1098,6 @@ class OpenAudioApp(
             self.refresh_library_table(event.value.strip())
         elif event.input.id == "library-playlist-search":
             self._refresh_library_playlists(event.value.strip())
-
-    def on_unmount(self) -> None:
-        self.stop_stream(update_ui=False)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "setting-output-dir":

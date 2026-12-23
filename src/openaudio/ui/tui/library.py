@@ -728,13 +728,13 @@ class LibraryTabMixin:
     # ------------------------------------------------------------------
     @work(thread=True)
     def scan_library_folder(self: "OpenAudioApp") -> None:
-        self.app.call_from_thread(self._on_library_scan_started)
+        self._call_ui(self._on_library_scan_started)
         try:
             result = self._get_library().scan()
         except Exception as exc:
-            self.app.call_from_thread(self._on_library_scan_error, str(exc))
+            self._call_ui(self._on_library_scan_error, str(exc))
             return
-        self.app.call_from_thread(self._on_library_scan_complete, result)
+        self._call_ui(self._on_library_scan_complete, result)
 
     def _on_library_scan_started(self: "OpenAudioApp") -> None:
         self._set_library_status("SCANNING LIBRARY...")
@@ -788,11 +788,11 @@ class LibraryTabMixin:
                     self._get_library().add_track(metadata)
                 result = MetadataRepairResult(metadata, fields, False)
         except Exception as exc:
-            self.app.call_from_thread(
+            self._call_ui(
                 self._set_library_status, f"METADATA LOOKUP FAILED: {exc}", error=True
             )
             return
-        self.app.call_from_thread(self._on_metadata_repair_complete, result)
+        self._call_ui(self._on_metadata_repair_complete, result)
 
     def _on_metadata_repair_complete(
         self: "OpenAudioApp", result: MetadataRepairResult

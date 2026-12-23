@@ -109,7 +109,7 @@ class DownloadTabMixin:
         dialog: ActionDialog,
         callback: Callable[[Optional[str]], None],
     ) -> None:
-        self.call_from_thread(self.push_screen, dialog, callback)
+        self._call_ui(self.push_screen, dialog, callback)
 
     @work(thread=True)
     def run_download_worker(
@@ -130,11 +130,22 @@ class DownloadTabMixin:
                 result["action"] = action or "skip"
                 response.set()
 
+            if self._shutting_down or not self.is_running:
+                return "skip"
             self.push_dialog_from_thread(
                 FilenameConflictScreen(path.name, allow_replace),
                 on_resolved,
             )
-            response.wait()
+            while not response.wait(0.1):
+                if (
+                    self._shutting_down
+                    or not self.is_running
+                    or (
+                        self.download_cancel_event is not None
+                        and self.download_cancel_event.is_set()
+                    )
+                ):
+                    return "skip"
             return result["action"]
 
         try:
@@ -157,7 +168,7 @@ class DownloadTabMixin:
             if not playlist_info.tracks:
                 raise RuntimeError("No playable tracks were found for that link or search.")
 
-            self.app.call_from_thread(self._on_metadata_resolved, playlist_info)
+            self._call_ui(self._on_metadata_resolved, playlist_info)
             if self.auto_save_playlists and playlist_info.source_type in {
                 "spotify_playlist",
                 "spotify_album",
@@ -170,7 +181,7 @@ class DownloadTabMixin:
                     self._get_library().save_online_playlist(playlist_info)
                 except Exception as exc:
                     logger.exception("Could not save online playlist metadata")
-                    self.app.call_from_thread(
+                    self._call_ui(
                         self._set_library_status,
                         f"PLAYLIST INDEX ERROR: {exc}",
                         error=True,
@@ -219,7 +230,7 @@ class DownloadTabMixin:
                         )
                         if should_update:
                             last_ui_update = now
-                            self.app.call_from_thread(
+                            self._call_ui(
                                 self._update_progress_ui,
                                 display_progress,
                                 act_count,
@@ -281,7 +292,7 @@ class DownloadTabMixin:
                             )
                         except Exception as exc:
                             logger.exception("Downloaded track could not be indexed")
-                            self.app.call_from_thread(
+                            self._call_ui(
                                 self._set_library_status,
                                 f"DOWNLOAD SAVED; LIBRARY INDEX FAILED: {exc}",
                                 error=True,
@@ -290,6 +301,18 @@ class DownloadTabMixin:
                         outcome = last_status
                     else:
                         outcome = TrackStatus.COMPLETED
+                except DownloadCancelled as exc:
+                    outcome = TrackStatus.CANCELLED
+                    failure_message = str(exc)
+                    update_progress(
+                        DownloadProgress(
+                            current_track_idx=idx,
+                            total_tracks=total_tracks,
+                            track_title=track.title,
+                            status=TrackStatus.CANCELLED,
+                            error_message=failure_message,
+                        )
+                    )
                 except Exception as exc:
                     failure_message = str(exc)
                     failure = DownloadProgress(
@@ -317,7 +340,7 @@ class DownloadTabMixin:
                             )
                         curr_done = completed_count
                         active_count = len(active_tracks)
-                    self.app.call_from_thread(
+                    self._call_ui(
                         self._update_batch_progress,
                         curr_done,
                         total_tracks,
@@ -345,7 +368,7 @@ class DownloadTabMixin:
                 except Exception:
                     logger.exception("Could not write M3U playlist")
 
-            self.app.call_from_thread(
+            self._call_ui(
                 self._on_download_complete,
                 success_count,
                 total_tracks,
@@ -357,7 +380,7 @@ class DownloadTabMixin:
             )
 
         except Exception as e:
-            self.app.call_from_thread(self._on_download_error, str(e))
+            self._call_ui(self._on_download_error, str(e))
         finally:
             self.is_downloading = False
 
