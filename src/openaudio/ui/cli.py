@@ -35,10 +35,15 @@ from openaudio.utils.system import (
 console = Console()
 
 
-def execute_stream(query_or_url: str, search_source: str = "") -> int:
+def execute_stream(
+    query_or_url: str,
+    search_source: str = "",
+    cookie_file: Path | str | None = None,
+) -> int:
     ui = DownloadUI()
     cfg = load_config()
     source = search_source or cfg.get("search_source", "auto")
+    cookie = cookie_file or cfg.get("cookie_file")
 
     with console.status("[bold white]Resolving track...[/bold white]", spinner="dots"):
         try:
@@ -47,8 +52,8 @@ def execute_stream(query_or_url: str, search_source: str = "") -> int:
                 "spotify_client_secret": cfg.get("spotify_client_secret", ""),
                 "search_source": source,
             }
-            if cfg.get("cookie_file"):
-                resolve_kwargs["cookie_file"] = cfg["cookie_file"]
+            if cookie:
+                resolve_kwargs["cookie_file"] = cookie
             playlist = DownloadPipeline.resolve_input(
                 query_or_url,
                 **resolve_kwargs,
@@ -72,8 +77,8 @@ def execute_stream(query_or_url: str, search_source: str = "") -> int:
     track = playlist.tracks[0]
     console.print(f"Now playing: {track.artist_str} - {track.title}")
     try:
-        if cfg.get("cookie_file"):
-            AudioStreamer.play_track(track, cookie_file=cfg["cookie_file"])
+        if cookie:
+            AudioStreamer.play_track(track, cookie_file=cookie)
         else:
             AudioStreamer.play_track(track)
     except Exception as exc:

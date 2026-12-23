@@ -229,6 +229,7 @@ def main():
         code = execute_stream(
             query_or_url,
             search_source=args.search_source or get_search_source(),
+            cookie_file=args.cookie_file,
         )
         sys.exit(code)
 
