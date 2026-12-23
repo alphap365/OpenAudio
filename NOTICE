@@ -1,0 +1,22 @@
+OpenAudio
+Copyright (c) 2026 OpenAudio
+
+This product includes software from OpenTunes:
+
+  OpenTunes
+  Copyright (c) 2026 radiantfalcon
+  https://github.com/radiantfalcon/OpenTunes
+  Licensed under the MIT License.
+
+Portions of this codebase are derived from OpenTunes at commit
+29ffbdbae9a4ef34b74739f6c39eb8b2fdac1197, which was released under the
+MIT License. Those portions remain licensed under the MIT License.
+
+See LICENSE for the full MIT License text and PROVENANCE.md for the
+fork point, upstream relicensing history, and scope of this notice.
+
+Third-party assets:
+
+  Inter and Space Grotesk fonts under docs/assets/brand/fonts, including
+  copies embedded in documentation SVGs, are licensed under the SIL Open
+  Font License 1.1. See docs/assets/brand/fonts/OFL.txt.
