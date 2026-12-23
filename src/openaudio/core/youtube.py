@@ -4,7 +4,11 @@ from pathlib import Path
 from typing import List, Optional
 import yt_dlp
 
-from openaudio.core.models import PlaylistInfo, TrackMetadata
+from openaudio.core.models import (
+    PlaylistInfo,
+    TrackMetadata,
+    normalize_release_year,
+)
 from openaudio.core.ytdlp_utils import cookie_options
 
 class YouTubeExtractor:
@@ -69,6 +73,14 @@ class YouTubeExtractor:
         return "/playlist" in url or "list=" in url or "/browse/MPREb_" in url
 
     @classmethod
+    def _release_year(cls, info: dict) -> Optional[str]:
+        return normalize_release_year(
+            info.get("release_year")
+            or info.get("release_date")
+            or info.get("upload_date")
+        )
+
+    @classmethod
     def get_best_thumbnail(cls, info: dict) -> Optional[str]:
         thumbs = info.get("thumbnails", [])
         if not thumbs:
@@ -128,7 +140,7 @@ class YouTubeExtractor:
         duration = info.get("duration", 0) or 0
         thumbnail = cls.get_best_thumbnail(info)
         album = info.get("album") or "Single"
-        release_year = str(info.get("release_year") or "") if info.get("release_year") else None
+        release_year = cls._release_year(info)
 
         artist_name = uploader
         track_title = title
@@ -209,6 +221,8 @@ class YouTubeExtractor:
             for entry in (info.get("entries") or [])
             if isinstance(entry, dict) and entry.get("id")
         ]
+        if not raw_entries:
+            raise ValueError(f"No playable tracks found in YouTube playlist: {url}")
         tracks: List[TrackMetadata] = []
         total = len(raw_entries)
 
@@ -243,6 +257,7 @@ class YouTubeExtractor:
                     duration_seconds=float(v_dur),
                     track_number=idx,
                     total_tracks=total,
+                    release_year=cls._release_year(entry),
                     cover_url=v_thumb,
                     source_url=v_url,
                     source_id=v_id,

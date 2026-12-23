@@ -66,6 +66,33 @@ def _coerce_choice(value: Any, default: str, choices: tuple[str, ...]) -> str:
     return text if text in choices else default
 
 
+def _coerce_bool(value: Any, default: bool) -> bool:
+    if isinstance(value, str):
+        text = value.strip().casefold()
+        if not text:
+            return default
+        return text in {"1", "true", "yes", "on"}
+    if value is None:
+        return default
+    return bool(value)
+
+
+BOOLEAN_CONFIG_KEYS = (
+    "sequential_naming",
+    "fetch_lyrics",
+    "romanize_lyrics",
+    "save_lrc",
+    "embed_cover",
+    "overwrite",
+    "fill_missing_metadata",
+    "auto_index_downloads",
+    "auto_save_playlists",
+    "scan_library_on_start",
+    "save_m3u",
+    "mobile_mode",
+)
+
+
 def _read_json_object(path: Path) -> Dict[str, Any] | None:
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -78,17 +105,9 @@ def _read_json_object(path: Path) -> Dict[str, Any] | None:
 def _normalize_config(data: Dict[str, Any]) -> Dict[str, Any]:
     config = dict(DEFAULT_CONFIG)
     config.update(data)
-    for key in (
-        "auto_index_downloads",
-        "auto_save_playlists",
-        "scan_library_on_start",
-        "save_m3u",
-    ):
-        value = config.get(key, DEFAULT_CONFIG[key])
-        if isinstance(value, str):
-            config[key] = value.strip().casefold() in {"1", "true", "yes", "on"}
-        else:
-            config[key] = bool(value)
+    for key in BOOLEAN_CONFIG_KEYS:
+        default = bool(DEFAULT_CONFIG.get(key, False))
+        config[key] = _coerce_bool(config.get(key, default), default)
     config["search_source"] = _coerce_choice(
         config.get("search_source"), "auto", SUPPORTED_SEARCH_SOURCES
     )
@@ -171,24 +190,28 @@ def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOpt
     ):
         template = DEFAULT_CONFIG["naming_template"]
 
+    def flag(key: str) -> bool:
+        default = bool(DEFAULT_CONFIG.get(key, False))
+        return _coerce_bool(cfg.get(key, default), default)
+
     return DownloadOptions(
         format=fmt,
         bitrate=str(cfg.get("bitrate") or "320k"),
         output_dir=out_dir,
-        sequential_naming=bool(cfg.get("sequential_naming", True)),
+        sequential_naming=flag("sequential_naming"),
         naming_template=template,
-        fetch_lyrics=bool(cfg.get("fetch_lyrics", True)),
-        save_lrc=bool(cfg.get("save_lrc", False)),
-        embed_cover=bool(cfg.get("embed_cover", True)),
-        overwrite=bool(cfg.get("overwrite", False)),
-        fill_missing_metadata=bool(cfg.get("fill_missing_metadata", True)),
+        fetch_lyrics=flag("fetch_lyrics"),
+        save_lrc=flag("save_lrc"),
+        embed_cover=flag("embed_cover"),
+        overwrite=flag("overwrite"),
+        fill_missing_metadata=flag("fill_missing_metadata"),
         max_retries=_coerce_int(cfg.get("max_retries", 3), 3, minimum=0, maximum=10),
         rate_limit_delay=_coerce_float(cfg.get("rate_limit_delay", 1.2), 1.2, minimum=0.0),
-        mobile_mode=bool(cfg.get("mobile_mode", False)),
+        mobile_mode=flag("mobile_mode"),
         concurrent_downloads=_coerce_int(
             cfg.get("concurrent_downloads", 3), 3, minimum=1, maximum=5
         ),
         cookie_file=_optional_path(cfg.get("cookie_file")),
         archive_file=_optional_path(cfg.get("archive_file")),
-        save_m3u=bool(cfg.get("save_m3u", False)),
+        save_m3u=flag("save_m3u"),
     )

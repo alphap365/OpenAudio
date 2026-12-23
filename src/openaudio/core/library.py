@@ -501,7 +501,15 @@ class MusicLibrary:
             for row in connection.execute(
                 "SELECT id, path FROM tracks WHERE path IS NOT NULL"
             ):
-                if not Path(row["path"]).is_absolute():
+                stored = Path(row["path"])
+                if stored.is_absolute():
+                    # External files are not visited by the walk below, so
+                    # refresh their existence state here.
+                    connection.execute(
+                        "UPDATE tracks SET missing=? WHERE id=?",
+                        (0 if stored.is_file() else 1, row["id"]),
+                    )
+                else:
                     connection.execute(
                         "UPDATE tracks SET missing=1 WHERE id=?", (row["id"],)
                     )

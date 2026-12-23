@@ -190,9 +190,7 @@ class MetadataEnricher:
                 continue
 
             candidate_qualifiers = _qualifiers(candidate_title)
-            if target_qualifiers and not target_qualifiers.issubset(
-                candidate_qualifiers
-            ):
+            if candidate_qualifiers != target_qualifiers:
                 continue
 
             title_score = fuzz.token_set_ratio(

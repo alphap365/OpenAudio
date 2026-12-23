@@ -54,12 +54,16 @@ class FilenameCollisionCoordinator:
             self._active.add(key)
             return path
 
-    def release(self, path: Path) -> None:
+    def release(self, path: Path, *, discard_reservation: bool = False) -> None:
         with self._condition:
             key = self._key(path)
             if key not in self._active:
                 raise RuntimeError(f"Filename reservation is not active: {path}")
             self._active.remove(key)
+            if discard_reservation:
+                # A failed download produced no file, so the filename should
+                # be reusable by later tracks instead of forcing a duplicate.
+                self._reserved.discard(key)
             self._condition.notify_all()
 
 

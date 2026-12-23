@@ -381,7 +381,8 @@ class AudioTagger:
             audio.pop("\xa9gen", None)
         isrc_key = "----:com.apple.iTunes:ISRC"
         if track.isrc:
-            audio[isrc_key] = [str(track.isrc)]
+            # MP4 freeform atoms (``----``) store raw bytes, not text.
+            audio[isrc_key] = [str(track.isrc).encode("utf-8")]
         else:
             audio.pop(isrc_key, None)
 

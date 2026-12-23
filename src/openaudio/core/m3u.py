@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Mapping, Optional, Sequence, Tuple
 
 from openaudio.core.models import PlaylistInfo, TrackMetadata
 from openaudio.utils.formatting import sanitize_filename
+
+
+def _single_line(value: Optional[str]) -> str:
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value or ""))
+    return text.strip()
 
 
 def write_m3u8(
@@ -31,9 +37,9 @@ def write_m3u8(
         except ValueError:
             display_path = str(track_path.resolve())
         duration = int(round(track.duration_seconds or 0))
-        label = f"{(track.artist_str or '').strip()} - {(track.title or '').strip()}".strip(" -")
+        label = f"{_single_line(track.artist_str)} - {_single_line(track.title)}".strip(" -")
         lines.append(f"#EXTINF:{duration},{label}")
-        lines.append(display_path)
+        lines.append(_single_line(display_path))
 
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return destination

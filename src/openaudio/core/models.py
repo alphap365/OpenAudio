@@ -22,7 +22,7 @@ def normalize_release_year(value: object) -> Optional[str]:
     if len(text) < 4:
         return None
     candidate = text[:4]
-    if candidate.isdigit() and 1000 <= int(candidate) <= 2999:
+    if candidate.isascii() and candidate.isdigit() and 1000 <= int(candidate) <= 2999:
         return candidate
     return None
 
@@ -125,7 +125,7 @@ class DownloadOptions:
             br = self._normalized_bitrate(self.bitrate, "320k")
             return ["-c:a", "libmp3lame", "-b:a", br]
         elif fmt == "flac":
-            return ["-c:a", "flac", "-compression_level", "8"]
+            return ["-c:a", "flac", "-compression_level", "5"]
         elif fmt == "wav":
             return ["-c:a", "pcm_s16le"]
         elif fmt == "opus":

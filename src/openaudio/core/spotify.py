@@ -462,6 +462,15 @@ class SpotifyExtractor:
                 break
         return collected
 
+    @staticmethod
+    def _embed_track_id(item: dict) -> str:
+        value = item.get("uid") or item.get("id")
+        if not value:
+            uri = item.get("uri")
+            if isinstance(uri, str) and uri:
+                value = uri.split(":")[-1]
+        return str(value) if value else ""
+
     @classmethod
     def _parse_embed_playlist(cls, entity: dict, original_url: str, token: str = "", entity_id: str = "") -> PlaylistInfo:
         playlist_title = entity.get("name") or entity.get("title") or "Spotify Playlist"
@@ -482,12 +491,17 @@ class SpotifyExtractor:
         total = len(items)
         for idx, item in enumerate(items, 1):
             title = item.get("title") or item.get("name") or f"Track {idx}"
-            subtitle = item.get("subtitle") or ""
-            artists = [a.strip() for a in subtitle.split(",") if a.strip()] if subtitle else ["Unknown Artist"]
+            subtitle = item.get("subtitle")
+            subtitle_text = subtitle if isinstance(subtitle, str) else ""
+            artists = (
+                [a.strip() for a in subtitle_text.split(",") if a.strip()]
+                if subtitle_text
+                else ["Unknown Artist"]
+            )
             duration_sec = cls._duration_seconds(item.get("duration"))
 
             track_cover = item.get("cover") or cls.extract_cover_art(item) or cover_url
-            track_id = item.get("uid") or item.get("id") or (item.get("uri", "").split(":")[-1] if item.get("uri") else "")
+            track_id = cls._embed_track_id(item)
             track_url = f"https://open.spotify.com/track/{track_id}" if track_id else original_url
 
             album_name = item.get("album") or playlist_title
@@ -532,12 +546,17 @@ class SpotifyExtractor:
         total = len(items)
         for idx, item in enumerate(items, 1):
             title = item.get("title") or item.get("name") or f"Track {idx}"
-            subtitle = item.get("subtitle") or author
-            artists = [a.strip() for a in subtitle.split(",") if a.strip()] if subtitle else [author]
+            subtitle = item.get("subtitle")
+            subtitle_text = subtitle if isinstance(subtitle, str) and subtitle else author
+            artists = (
+                [a.strip() for a in subtitle_text.split(",") if a.strip()]
+                if subtitle_text
+                else [author]
+            )
             duration_sec = cls._duration_seconds(item.get("duration"))
 
             track_cover = cls.extract_cover_art(item) or cover_url
-            track_id = item.get("uid") or item.get("id") or (item.get("uri", "").split(":")[-1] if item.get("uri") else "")
+            track_id = cls._embed_track_id(item)
             track_url = f"https://open.spotify.com/track/{track_id}" if track_id else original_url
 
             tracks.append(
@@ -578,6 +597,8 @@ class SpotifyExtractor:
             title = item.get("title") or item.get("name") or f"Track {idx}"
             artists = [artist_name]
             duration_sec = cls._duration_seconds(item.get("duration"))
+            track_id = cls._embed_track_id(item)
+            track_url = f"https://open.spotify.com/track/{track_id}" if track_id else original_url
 
             tracks.append(
                 TrackMetadata(
@@ -588,7 +609,9 @@ class SpotifyExtractor:
                     duration_seconds=duration_sec,
                     track_number=idx,
                     total_tracks=total,
-                    source_url=original_url,
+                    cover_url=cls.extract_cover_art(item) or cls.extract_cover_art(entity),
+                    source_url=track_url,
+                    source_id=track_id or None,
                     source_provider="spotify",
                 )
             )
@@ -668,6 +691,10 @@ class SpotifyExtractor:
         )
         release_date = album_obj.get("release_date")
         source_id = item.get("id") or item.get("track_id")
+        external_urls = item.get("external_urls")
+        source_url = (
+            external_urls.get("spotify") if isinstance(external_urls, dict) else None
+        ) or original_url
 
         return TrackMetadata(
             title=str(title),
@@ -679,7 +706,7 @@ class SpotifyExtractor:
             total_tracks=total,
             release_year=normalize_release_year(release_date),
             cover_url=cover_url,
-            source_url=(item.get("external_urls") or {}).get("spotify", original_url),
+            source_url=source_url,
             source_id=source_id,
             source_provider="spotify",
         )
