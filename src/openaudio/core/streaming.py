@@ -8,9 +8,10 @@ from typing import Any, Dict, Tuple
 
 import yt_dlp
 
-from openaudio.core.downloader import AudioDownloader
+from openaudio.core.downloader import AudioDownloader, is_candidate_fatal_error
 from openaudio.core.matcher import AudioMatcher
 from openaudio.core.models import TrackMetadata
+from openaudio.core.youtube import YouTubeExtractor
 from openaudio.core.ytdlp_utils import cookie_options
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,56 @@ class AudioStreamer:
             )
 
         last_error = None
-        for candidate_url, _score in candidates[:5]:
+        candidate_list = list(candidates)
+        attempted_urls: set[str] = set()
+        tried_ids: set[str] = set()
+        fallback_expanded = False
+        candidate_index = 0
+
+        def add_fallback_candidates() -> None:
+            nonlocal fallback_expanded
+            if fallback_expanded:
+                return
+            fallback_expanded = True
+            try:
+                if cookie_file:
+                    fallback = AudioMatcher.get_fallback_candidates(
+                        track, exclude_ids=tried_ids, cookie_file=cookie_file
+                    )
+                else:
+                    fallback = AudioMatcher.get_fallback_candidates(
+                        track, exclude_ids=tried_ids
+                    )
+            except Exception:
+                logger.debug(
+                    "Fallback stream candidate search failed for %s",
+                    track.title,
+                    exc_info=True,
+                )
+                return
+            existing = {url for url, _ in candidate_list}
+            for fallback_url, fallback_score in fallback:
+                if fallback_url not in attempted_urls and fallback_url not in existing:
+                    candidate_list.append((fallback_url, fallback_score))
+                    existing.add(fallback_url)
+
+        while len(attempted_urls) < 8:
+            if candidate_index >= len(candidate_list):
+                if not fallback_expanded and attempted_urls:
+                    add_fallback_candidates()
+                    if candidate_index < len(candidate_list):
+                        continue
+                break
+
+            candidate_url, _score = candidate_list[candidate_index]
+            candidate_index += 1
+            if candidate_url in attempted_urls:
+                continue
+            attempted_urls.add(candidate_url)
+            candidate_id = YouTubeExtractor.parse_video_id(candidate_url)
+            if candidate_id:
+                tried_ids.add(candidate_id)
+            fatal_error = False
             for client_profile in AudioDownloader.CLIENT_PROFILES:
                 ydl_opts = {
                     **cls.YDL_OPTS,
@@ -71,6 +121,7 @@ class AudioStreamer:
                     return stream_url, headers
                 except Exception as exc:
                     last_error = exc
+                    fatal_error = is_candidate_fatal_error(exc)
                     logger.debug(
                         "Could not resolve stream candidate %s with player "
                         "client profile %s",
@@ -78,6 +129,10 @@ class AudioStreamer:
                         client_profile,
                         exc_info=True,
                     )
+                    if fatal_error:
+                        break
+            if fatal_error:
+                add_fallback_candidates()
 
         raise RuntimeError(
             f"Could not resolve a playable audio stream for '{track.title}': "
@@ -152,11 +207,12 @@ class AudioStreamer:
             # A proper file URI keeps paths containing '#', '?' or
             # non-ASCII characters intact (a bare path is parsed as an
             # MRL, where '#' starts a fragment).
+            resolved_path = Path(path).expanduser().resolve()
             media_new_location = getattr(instance, "media_new_location", None)
             if callable(media_new_location):
-                media = media_new_location(Path(path).as_uri())
+                media = media_new_location(resolved_path.as_uri())
             else:
-                media = instance.media_new(str(path))
+                media = instance.media_new(str(resolved_path))
             player.set_media(media)
             return VLCStreamSession(vlc, instance, player, media)
         except Exception:
@@ -189,7 +245,10 @@ class AudioStreamer:
         except KeyboardInterrupt:
             return
         finally:
-            session.close()
+            try:
+                session.close()
+            except Exception:
+                logger.warning("Could not close VLC session", exc_info=True)
 
     @staticmethod
     def _load_vlc():

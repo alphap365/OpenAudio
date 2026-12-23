@@ -13,6 +13,55 @@ class DownloadCancelled(RuntimeError):
     """Raised when a user cancels an active download."""
 
 
+# Errors that are properties of the video/source itself. Retrying them with
+# another YouTube player client only multiplies request time; the caller
+# should move on to the next candidate instead.
+_CANDIDATE_FATAL_HINTS = (
+    "video unavailable",
+    "video is not available",
+    "this video is unavailable",
+    "private video",
+    "video is private",
+    "video has been removed",
+    "removed by the uploader",
+    "account associated with this video has been terminated",
+    "copyright",
+    "not available in your country",
+    "blocked it in your country",
+    "blocked in your country",
+    "geo restricted",
+    "geo-restricted",
+    "members-only",
+    "members only",
+    "join this channel",
+    "protected by drm",
+    "drm protected",
+    "drm-protected",
+    "http error 404",
+    "http error 410",
+    "unsupported url",
+    "ffmpeg did not produce",
+)
+
+
+def is_candidate_fatal_error(error: object) -> bool:
+    """Return True when another client/candidate lookup is the right fallback."""
+
+    seen: set[int] = set()
+    current: Optional[BaseException]
+    if isinstance(error, BaseException):
+        current = error
+    else:
+        current = RuntimeError(str(error))
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        message = str(current).casefold()
+        if any(hint in message for hint in _CANDIDATE_FATAL_HINTS):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 class AudioDownloader:
 
     CLIENT_PROFILES = [
@@ -29,6 +78,7 @@ class AudioDownloader:
     ]
 
     MIN_VALID_FILE_SIZE = 100_000
+    FRAGMENT_CONCURRENCY = 4
 
     @classmethod
     def _reset_temp_dir(cls, temp_dir: Path) -> None:
@@ -53,7 +103,7 @@ class AudioDownloader:
         if (
             dest_path.exists()
             and not options.overwrite
-            and dest_path.stat().st_size > cls.MIN_VALID_FILE_SIZE
+            and dest_path.stat().st_size >= cls.MIN_VALID_FILE_SIZE
         ):
             if progress_callback:
                 prog = DownloadProgress(
@@ -75,16 +125,14 @@ class AudioDownloader:
         if quality.endswith("k"):
             quality = quality[:-1]
 
-        if fmt == "mp3":
-            # "best", "lossless" and other aliases are not numeric bitrates;
-            # fall back to the maximum CBR instead of letting yt-dlp drop -b:a.
-            preferred_quality = quality if quality.isdigit() else "320"
-        elif fmt == "opus":
-            preferred_quality = "160"
-        elif fmt in ("flac", "wav"):
+        if fmt in ("flac", "wav"):
             preferred_quality = "0"
         else:
-            preferred_quality = "256"
+            # "best", "lossless" and other aliases are not numeric bitrates;
+            # fall back to each format's default instead of letting yt-dlp
+            # drop -b:a.
+            default_quality = {"mp3": "320", "opus": "160", "m4a": "256"}.get(fmt, "256")
+            preferred_quality = quality if quality.isdigit() else default_quality
 
         try:
             retries = max(1, int(options.max_retries))
@@ -168,6 +216,7 @@ class AudioDownloader:
                     "progress_hooks": [yt_hook],
                     "retries": retries,
                     "fragment_retries": retries,
+                    "concurrent_fragment_downloads": cls.FRAGMENT_CONCURRENCY,
                     "socket_timeout": 25,
                     **cookie_options(options.cookie_file),
                 }
@@ -175,6 +224,10 @@ class AudioDownloader:
                 try:
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                         ydl.download([url_to_download])
+
+                    # A cancel requested during download or conversion must
+                    # not move the finished file into the library.
+                    wait_for_resume()
 
                     expected_files = sorted(temp_dir.glob(f"*.{fmt}"))
                     if not expected_files:
@@ -198,11 +251,16 @@ class AudioDownloader:
                     raise
                 except Exception as e:
                     last_err = e
+                    if is_candidate_fatal_error(e):
+                        break
                     # Only failed attempts back off; successful downloads return
                     # immediately now that concurrency controls request pacing.
-                    backoff = max(0.5 * profile_idx, min(options.rate_limit_delay, 2.0))
-                    time.sleep(backoff)
+                    if profile_idx < len(cls.CLIENT_PROFILES):
+                        backoff = max(
+                            0.5 * profile_idx, min(options.rate_limit_delay, 2.0)
+                        )
+                        time.sleep(backoff)
         finally:
             shutil.rmtree(str(temp_dir), ignore_errors=True)
 
-        raise RuntimeError(f"Download failed for {url_to_download}: {last_err}")
+        raise RuntimeError(f"Download failed for {url_to_download}: {last_err}") from last_err

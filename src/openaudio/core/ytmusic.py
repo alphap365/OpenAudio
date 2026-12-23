@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 
 from rapidfuzz import fuzz
 
@@ -52,13 +54,72 @@ class YTMusicResolver:
     recording. Callers can continue using the existing yt-dlp downloader.
     """
 
+    CACHE_SIZE = 64
+
+    _default_client: Any = None
+    _default_client_lock = threading.Lock()
+    _shared_cache: "OrderedDict[Tuple[str, str, int], tuple]" = OrderedDict()
+    _shared_cache_lock = threading.RLock()
+
     def __init__(self, client: Any = None) -> None:
+        self._instance_cache: "OrderedDict[Tuple[str, str, int], tuple]" = OrderedDict()
         if client is not None:
             self.client = client
+            self._uses_shared_cache = False
         elif YTMusic is not None:
-            self.client = YTMusic()
+            resolver_cls = type(self)
+            with resolver_cls._default_client_lock:
+                if resolver_cls._default_client is None:
+                    resolver_cls._default_client = YTMusic()
+                self.client = resolver_cls._default_client
+            self._uses_shared_cache = True
         else:
             raise RuntimeError("ytmusicapi is not installed")
+
+    @classmethod
+    def reset(cls) -> None:
+        """Drop the shared client and cached searches (mainly for tests)."""
+
+        with cls._default_client_lock:
+            cls._default_client = None
+        with cls._shared_cache_lock:
+            cls._shared_cache.clear()
+
+    @staticmethod
+    def _cache_key(kind: str, query: str, limit: int) -> Tuple[str, str, int]:
+        normalized = " ".join((query or "").split()).casefold()
+        return (kind, normalized, int(limit))
+
+    def _cache_get(self, key: Tuple[str, str, int]) -> Optional[List[Any]]:
+        cache = self._shared_cache if self._uses_shared_cache else self._instance_cache
+        lock = self._shared_cache_lock if self._uses_shared_cache else None
+        if lock is not None:
+            with lock:
+                cached = cache.get(key)
+                if cached is not None:
+                    cache.move_to_end(key)
+                return list(cached) if cached is not None else None
+        cached = cache.get(key)
+        if cached is not None:
+            cache.move_to_end(key)
+            return list(cached)
+        return None
+
+    def _cache_put(self, key: Tuple[str, str, int], values: List[Any]) -> None:
+        cache = self._shared_cache if self._uses_shared_cache else self._instance_cache
+        lock = self._shared_cache_lock if self._uses_shared_cache else None
+
+        def store() -> None:
+            cache[key] = tuple(values)
+            cache.move_to_end(key)
+            while len(cache) > self.CACHE_SIZE:
+                cache.popitem(last=False)
+
+        if lock is not None:
+            with lock:
+                store()
+        else:
+            store()
 
     @staticmethod
     def _duration_seconds(value: Any) -> float:
@@ -218,13 +279,20 @@ class YTMusicResolver:
         return cls._identity_score(track, song)
 
     def search_songs(self, query: str, limit: int = 20) -> List[YTMusicSong]:
+        key = self._cache_key("songs", query, limit)
+        cached = self._cache_get(key)
+        if cached is not None:
+            return cached
+
         results = self.client.search(query, filter="songs", limit=limit)
         songs: List[YTMusicSong] = []
         for item in results or []:
             song = self._song_from_item(item)
             if song:
                 songs.append(song)
-        return songs[:limit]
+        songs = songs[:limit]
+        self._cache_put(key, songs)
+        return list(songs)
 
     def resolve_song(self, track: TrackMetadata, limit: int = 20) -> YTMusicSong:
         songs = self.search_songs(self._query_text(track), limit=limit)
@@ -273,13 +341,20 @@ class YTMusicResolver:
 
     def search_sources(self, track: TrackMetadata, limit: int = 20) -> List[YTMusicSource]:
         query = self._query_text(track)
+        key = self._cache_key("videos", query, limit)
+        cached = self._cache_get(key)
+        if cached is not None:
+            return cached
+
         results = self.client.search(query, filter="videos", limit=limit)
         sources: List[YTMusicSource] = []
         for item in results or []:
             source = self._source_from_item(item)
             if source:
                 sources.append(source)
-        return sources
+        sources = sources[:limit]
+        self._cache_put(key, sources)
+        return list(sources)
 
     @classmethod
     def source_score(cls, track: TrackMetadata, source: YTMusicSource) -> float:

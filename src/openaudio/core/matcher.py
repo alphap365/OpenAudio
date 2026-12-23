@@ -40,7 +40,6 @@ class AudioMatcher:
         cookie_file: Optional[Path | str] = None,
     ) -> List[Tuple[str, float]]:
         excluded = exclude_ids or set()
-        candidates: Dict[str, float] = {}
 
         # A URL from an explicit link, a YTMusic recording lookup, or a yt-dlp
         # search result is authoritative. Use it immediately instead of running
@@ -53,6 +52,30 @@ class AudioMatcher:
             vid = track.youtube_id or YouTubeExtractor.parse_video_id(track.youtube_url)
             if vid and vid not in excluded:
                 return [(track.youtube_url, 100.0)]
+
+        return cls._discover_candidates(track, set(excluded), cookie_file)
+
+    @classmethod
+    def get_fallback_candidates(
+        cls,
+        track: TrackMetadata,
+        exclude_ids: Optional[Set[str]] = None,
+        cookie_file: Optional[Path | str] = None,
+    ) -> List[Tuple[str, float]]:
+        """Discover replacement sources after an authoritative URL failed."""
+
+        return cls._discover_candidates(
+            track, set(exclude_ids or set()), cookie_file
+        )
+
+    @classmethod
+    def _discover_candidates(
+        cls,
+        track: TrackMetadata,
+        excluded: Set[str],
+        cookie_file: Optional[Path | str] = None,
+    ) -> List[Tuple[str, float]]:
+        candidates: Dict[str, float] = {}
 
         # Prefer YTMusic for music-native recording/source discovery. Keep the
         # existing yt-dlp search below as a compatibility/fallback path.

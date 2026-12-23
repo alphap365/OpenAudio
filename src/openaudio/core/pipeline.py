@@ -5,7 +5,11 @@ from typing import Callable, Dict, List, Optional
 import yt_dlp
 
 from openaudio.core.archive import DownloadArchive
-from openaudio.core.downloader import AudioDownloader, DownloadCancelled
+from openaudio.core.downloader import (
+    AudioDownloader,
+    DownloadCancelled,
+    is_candidate_fatal_error,
+)
 from openaudio.core.enrichment import MetadataEnricher
 from openaudio.core.lyrics import LyricsFetcher
 from openaudio.core.matcher import AudioMatcher
@@ -26,7 +30,22 @@ from openaudio.core.ytmusic import YTMusicResolver
 
 logger = logging.getLogger(__name__)
 
+
+class DownloadFailedError(RuntimeError):
+    """Raised when every candidate audio source failed."""
+
+    def __init__(
+        self,
+        message: str,
+        attempts: Optional[List[tuple[str, str]]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.attempts = attempts or []
+
+
 class DownloadPipeline:
+
+    MAX_CANDIDATE_ATTEMPTS = 8
 
     @classmethod
     def resolve_input(
@@ -320,12 +339,6 @@ class DownloadPipeline:
                     )
                 return dest_path
 
-        if dest_path.exists() and dest_path.stat().st_size < 100_000:
-            try:
-                dest_path.unlink()
-            except Exception:
-                pass
-
         if collision_coordinator:
             if collision_prompt is None:
                 raise ValueError("A collision prompt is required with a coordinator")
@@ -346,7 +359,11 @@ class DownloadPipeline:
                     )
                 return dest_path
             dest_path = reserved_path
-        elif dest_path.exists() and not options.overwrite and dest_path.stat().st_size >= 100_000:
+        elif (
+            dest_path.exists()
+            and not options.overwrite
+            and dest_path.stat().st_size >= AudioDownloader.MIN_VALID_FILE_SIZE
+        ):
             if progress_callback:
                 progress_callback(
                     DownloadProgress(
@@ -361,6 +378,7 @@ class DownloadPipeline:
             return dest_path
 
         preexisting_dest = dest_path.exists()
+        succeeded = False
         try:
             result = cls._process_track_to_destination(
                 track,
@@ -371,12 +389,15 @@ class DownloadPipeline:
                 index,
                 progress_callback,
             )
+            succeeded = True
             if options.archive_file is not None:
                 DownloadArchive(options.archive_file).add(track)
             return result
         finally:
             if collision_coordinator:
-                collision_coordinator.release(dest_path)
+                collision_coordinator.release(
+                    dest_path, discard_reservation=not succeeded
+                )
 
     @classmethod
     def _process_track_to_destination(
@@ -438,9 +459,61 @@ class DownloadPipeline:
 
         download_succeeded = False
         last_error = None
-        for candidate_url, score in candidates[:5]:
+        attempts: List[tuple[str, str]] = []
+        tried_ids: set[str] = set()
+        attempted_urls: set[str] = set()
+        candidate_list: List[tuple[str, float]] = list(candidates)
+        fallback_expanded = False
+        candidate_index = 0
+
+        def add_fallback_candidates() -> None:
+            nonlocal fallback_expanded
+            if fallback_expanded:
+                return
+            fallback_expanded = True
+            try:
+                if options.cookie_file:
+                    fallback = AudioMatcher.get_fallback_candidates(
+                        track,
+                        exclude_ids=tried_ids,
+                        cookie_file=options.cookie_file,
+                    )
+                else:
+                    fallback = AudioMatcher.get_fallback_candidates(
+                        track, exclude_ids=tried_ids
+                    )
+            except Exception:
+                logger.debug(
+                    "Fallback candidate search failed for %s - %s",
+                    track.artist_str,
+                    track.title,
+                    exc_info=True,
+                )
+                return
+            for fallback_url, fallback_score in fallback:
+                if fallback_url not in attempted_urls and fallback_url not in {
+                    url for url, _ in candidate_list
+                }:
+                    candidate_list.append((fallback_url, fallback_score))
+
+        while len(attempted_urls) < cls.MAX_CANDIDATE_ATTEMPTS:
+            if candidate_index >= len(candidate_list):
+                if not fallback_expanded and attempted_urls:
+                    add_fallback_candidates()
+                    if candidate_index < len(candidate_list):
+                        continue
+                break
+
+            candidate_url, _score = candidate_list[candidate_index]
+            candidate_index += 1
+            if candidate_url in attempted_urls:
+                continue
             if options.cancel_event is not None and options.cancel_event.is_set():
                 raise DownloadCancelled("Download cancelled by user")
+            attempted_urls.add(candidate_url)
+            candidate_id = YouTubeExtractor.parse_video_id(candidate_url)
+            if candidate_id:
+                tried_ids.add(candidate_id)
             try:
                 AudioDownloader.download_audio(
                     track,
@@ -451,9 +524,12 @@ class DownloadPipeline:
                     track_index=index,
                     total_tracks=total_tracks,
                 )
-                if dest_path.exists() and dest_path.stat().st_size >= 100_000:
+                if (
+                    dest_path.exists()
+                    and dest_path.stat().st_size >= AudioDownloader.MIN_VALID_FILE_SIZE
+                ):
                     track.youtube_url = candidate_url
-                    track.youtube_id = YouTubeExtractor.parse_video_id(candidate_url)
+                    track.youtube_id = candidate_id
                     download_succeeded = True
                     break
             except DownloadCancelled:
@@ -462,14 +538,32 @@ class DownloadPipeline:
                 raise
             except Exception as e:
                 last_error = e
+                attempts.append((candidate_url, str(e)))
                 if not preexisting_dest and dest_path.exists():
                     dest_path.unlink(missing_ok=True)
+                if is_candidate_fatal_error(e):
+                    add_fallback_candidates()
                 continue
 
-        if not download_succeeded or not dest_path.exists() or dest_path.stat().st_size < 100_000:
+        if (
+            not download_succeeded
+            or not dest_path.exists()
+            or dest_path.stat().st_size < AudioDownloader.MIN_VALID_FILE_SIZE
+        ):
             if not preexisting_dest and dest_path.exists():
                 dest_path.unlink(missing_ok=True)
-            raise RuntimeError(f"Failed to download audio for '{track.title}': {last_error}")
+            if attempts:
+                logger.warning(
+                    "All %s download attempts failed for %s - %s: %s",
+                    len(attempts),
+                    track.artist_str,
+                    track.title,
+                    "; ".join(f"{url}: {error}" for url, error in attempts),
+                )
+            raise DownloadFailedError(
+                f"Failed to download audio for '{track.title}': {last_error}",
+                attempts=attempts,
+            ) from last_error
 
         plain_lyrics = None
         if options.fetch_lyrics:
