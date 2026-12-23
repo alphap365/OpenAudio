@@ -56,10 +56,10 @@
 </table>
 
 <p align="center">
+  <a href="#screenshots"><b>Screenshots</b></a> &nbsp;·&nbsp;
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
   <a href="#features"><b>Features</b></a> &nbsp;·&nbsp;
   <a href="#sources"><b>Sources</b></a> &nbsp;·&nbsp;
-  <a href="#screenshots"><b>Screenshots</b></a> &nbsp;·&nbsp;
   <a href="#documentation"><b>Documentation</b></a> &nbsp;·&nbsp;
   <a href="#architecture"><b>Architecture</b></a> &nbsp;·&nbsp;
   <a href="#development"><b>Development</b></a>
@@ -71,6 +71,29 @@
 
 <p align="center">
   <sub><b>Five tabs, one terminal:</b> Download · Search · Stream · Library · Settings — jump anywhere with <kbd>1</kbd>–<kbd>5</kbd>, quit with <kbd>Ctrl</kbd>+<kbd>C</kbd></sub>
+</p>
+
+<a name="screenshots"></a>
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/icons/play-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/icons/play-light.svg" /><img src="docs/assets/icons/play-dark.svg" width="32" height="32" align="absmiddle" alt="" /></picture> Screenshot tour
+
+<p align="center">
+  <sub>Captioned cards from the live TUI — every tab is covered in the <a href="docs/user-guide/tui.md">Interactive TUI guide</a>.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/assets/cards/download.webp" alt="Download tab: paste a link and keep the song" width="49%" />
+  <img src="docs/assets/cards/search.webp" alt="Search tab: local and online results in one list" width="49%" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/cards/stream.webp" alt="Stream tab: cover art, synced lyrics, seek bar, and playback queue" width="49%" />
+  <img src="docs/assets/cards/library.webp" alt="Library tab: Songs, Playlists, and Artists" width="49%" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/cards/library-playlists.webp" alt="Library playlists view" width="49%" />
+  <img src="docs/assets/cards/settings.webp" alt="Settings tab: persistent configuration" width="49%" />
 </p>
 
 > [!NOTE]
@@ -224,37 +247,6 @@ openaudio --batch urls.txt                 # batch-download links or queries
 
 <p align="center">
   <sub>Spotify and YouTube Music provide search and rich metadata; every audio file is fetched through yt-dlp. Explicit YouTube, SoundCloud, and Bandcamp links resolve directly.</sub>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/divider-dark.webp" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/divider-light.webp" />
-    <img alt="" src="docs/assets/brand/divider-dark.webp" width="100%" />
-  </picture>
-</p>
-
-<a name="screenshots"></a>
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/icons/play-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/icons/play-light.svg" /><img src="docs/assets/icons/play-dark.svg" width="32" height="32" align="absmiddle" alt="" /></picture> Screenshot tour
-
-<p align="center">
-  <sub>Captioned cards from the live TUI — every tab is covered in the <a href="docs/user-guide/tui.md">Interactive TUI guide</a>.</sub>
-</p>
-
-<p align="center">
-  <img src="docs/assets/cards/download.webp" alt="Download tab: paste a link and keep the song" width="49%" />
-  <img src="docs/assets/cards/search.webp" alt="Search tab: local and online results in one list" width="49%" />
-</p>
-
-<p align="center">
-  <img src="docs/assets/cards/stream.webp" alt="Stream tab: cover art, synced lyrics, seek bar, and playback queue" width="49%" />
-  <img src="docs/assets/cards/library.webp" alt="Library tab: Songs, Playlists, and Artists" width="49%" />
-</p>
-
-<p align="center">
-  <img src="docs/assets/cards/library-playlists.webp" alt="Library playlists view" width="49%" />
-  <img src="docs/assets/cards/settings.webp" alt="Settings tab: persistent configuration" width="49%" />
 </p>
 
 <p align="center">
