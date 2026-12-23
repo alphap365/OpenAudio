@@ -89,7 +89,7 @@ CSS = """
         background: #222222;
     }
 
-    .tab-btn-active {
+    Button.tab-btn-active {
         width: 1fr;
         max-width: 30;
         min-width: 0;
@@ -98,24 +98,24 @@ CSS = """
         max-height: 3;
         margin: 0 1;
         padding: 0 1;
-        background: #ffffff;
+        background: #45d6be !important;
         color: #000000;
-        border: solid #ffffff;
+        border: solid #45d6be !important;
         text-style: bold;
         text-align: center;
         text-wrap: nowrap;
         text-overflow: ellipsis;
     }
 
-    .tab-btn-active:hover {
-        background: #d4d4d4;
-        border: solid #ffffff;
+    Button.tab-btn-active:hover {
+        background: #6ae3cc !important;
+        border: solid #6ae3cc !important;
         color: #000000;
     }
 
-    .tab-btn-active:focus {
-        background: #ffffff;
-        border: solid #ffffff;
+    Button.tab-btn-active:focus {
+        background: #45d6be !important;
+        border: solid #45d6be !important;
         color: #000000;
         text-style: bold;
     }

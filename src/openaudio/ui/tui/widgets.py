@@ -35,7 +35,7 @@ class SeekBar(Widget):
     def render(self) -> Text:
         width = max(1, self.size.width)
         if self.duration_seconds <= 0:
-            return Text("─" * width, style="#555555")
+            return Text("─" * width, style="#3f3f46")
 
         position = round(
             min(1.0, max(0.0, self.current_seconds / self.duration_seconds))
@@ -45,9 +45,15 @@ class SeekBar(Widget):
         for index in range(position):
             cells[index] = "━"
         cells[position] = "●"
-        bar = Text("".join(cells), style="#555555")
-        if position:
-            bar.stylize("#ffffff", 0, position)
+        bar = Text("".join(cells), style="#3f3f46")
+        # Played segment carries the brand gradient (sky -> green).
+        sky, green = (125, 211, 252), (74, 222, 128)
+        for index in range(position):
+            frac = index / max(1, width - 1)
+            red = round(sky[0] + (green[0] - sky[0]) * frac)
+            green_c = round(sky[1] + (green[1] - sky[1]) * frac)
+            blue = round(sky[2] + (green[2] - sky[2]) * frac)
+            bar.stylize(f"#{red:02x}{green_c:02x}{blue:02x}", index, index + 1)
         bar.stylize("bold #ffffff", position, position + 1)
         return bar
 
