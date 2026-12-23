@@ -42,6 +42,38 @@ def test_parse_args_reads_stream_mode(monkeypatch):
     assert args.url_or_query == "Artist Song"
 
 
+def test_stream_mode_forwards_cookie_file(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "openaudio",
+            "--stream",
+            "Artist Song",
+            "--cookie-file",
+            "cookies.txt",
+        ],
+    )
+    monkeypatch.setattr(main_module, "get_search_source", lambda: "auto")
+    monkeypatch.setattr(
+        main_module,
+        "execute_stream",
+        lambda query, **kwargs: calls.append((query, kwargs)) or 0,
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        main_module.main()
+
+    assert exc.value.code == 0
+    assert calls == [
+        (
+            "Artist Song",
+            {"search_source": "auto", "cookie_file": "cookies.txt"},
+        )
+    ]
+
+
 def test_parse_args_leaves_unspecified_overrides_unset(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["openaudio", "Artist Song"])
 
