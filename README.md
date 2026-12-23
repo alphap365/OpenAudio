@@ -69,17 +69,9 @@
   <img src="docs/assets/demo/full-tour.gif" alt="Animated tour of the OpenAudio Download, Search, Stream, Library, and Settings tabs" width="880" />
 </p>
 
-<p align="center">
-  <sub><b>Five tabs, one terminal:</b> Download · Search · Stream · Library · Settings — jump anywhere with <kbd>1</kbd>–<kbd>5</kbd>, quit with <kbd>Ctrl</kbd>+<kbd>C</kbd></sub>
-</p>
-
 <a name="screenshots"></a>
 
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/icons/play-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/icons/play-light.svg" /><img src="docs/assets/icons/play-dark.svg" width="32" height="32" align="absmiddle" alt="" /></picture> Screenshot tour
-
-<p align="center">
-  <sub>Captioned cards from the live TUI — every tab is covered in the <a href="docs/user-guide/tui.md">Interactive TUI guide</a>.</sub>
-</p>
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/icons/play-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/icons/play-light.svg" /><img src="docs/assets/icons/play-dark.svg" width="32" height="32" align="absmiddle" alt="" /></picture> Screenshots
 
 <p align="center">
   <img src="docs/assets/cards/download.webp" alt="Download tab: paste a link and keep the song" width="49%" />
