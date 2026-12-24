@@ -26,9 +26,9 @@ patches after the final 1.x feature release):
 | **1.2.0** | Final feature release of the 1.x series (expected). Phases 3–4: app service + typed events, TUI controllers/screens, CLI subcommands + `--json`, dependency consolidation, advanced Must-haves; config/DB/path migrations become canonical (backed up); shims warn. |
 | **2.0.0** | Breaking cutover. Phase 5 removes deprecated shims, sets Python ≥3.11, flips the extras layout and TOML-only/platform paths, finalizes the plugin API, and ships deferred Should-haves. |
 
-> **Status:** planning is complete; execution starts with `1.1.7`. The version
-> stays at `1.1.6` until the first Phase 0 work is merged. Work lands on `main`
-> in short-lived branches; see
+> **Status:** `1.1.7` is implemented on `main` (Phase 0 guardrails plus the
+> first half of Phase 1). The next release is `1.1.8` (remaining Phase 1
+> foundations). Work lands on `main` in short-lived branches; see
 > [Release and branching strategy](#release-and-branching-strategy).
 
 ## Contents
@@ -558,7 +558,7 @@ into the next one, and move Phase 4 Should-haves (and optionally Must-haves that
 require a breaking surface) to a 2.x release rather than delaying 1.2.0
 indefinitely or cutting a quality gate.
 
-### Phase 0/1 first tasks (ready to pick up for 1.1.7)
+### Phase 0/1 first tasks (completed in 1.1.7)
 
 1. Create `docs/developer/adr/0001-layered-architecture.md` and
    `0002-async-io-and-job-queue.md`; commit them with this roadmap.

@@ -13,6 +13,49 @@ All notable changes to OpenAudio are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.7] - 2026-12-24
+
+### Added
+
+- Lazy package-root exports and a lazy CLI entry point. `import openaudio` and
+  `openaudio --version`/`--help` no longer import Textual, VLC, or Pillow,
+  while existing root-level names and the `openaudio.main` wrappers keep
+  their behavior.
+- Configuration schema and codecs in `config/schema.py` plus atomic, backed-up
+  config writes and JSON-to-TOML conversion helpers in `config/migrate.py`.
+  JSON remains canonical and written by default in 1.1.x; TOML support is
+  opt-in through `OPENAUDIO_CONFIG_FORMAT=toml`, a `.toml`
+  `OPENAUDIO_CONFIG_FILE`, or a sibling `config.toml` when no JSON config
+  exists.
+- Per-setting `OPENAUDIO_*` environment overrides with precedence
+  CLI flags > environment > config file > defaults, alongside
+  `platformdirs`-based config, data, cache, and log directory helpers in
+  `config/paths.py` (legacy config paths stay canonical in 1.1.x).
+- Typed error taxonomy in `domain/errors.py`; `core.library.LibraryError`
+  now participates in it while remaining catchable as before.
+- Infrastructure logging (`infrastructure/logging.py`) with level resolution,
+  rotating file output, secret redaction, and opt-in `OPENAUDIO_LOG_LEVEL` /
+  `OPENAUDIO_LOG_FILE` configuration that leaves default CLI output unchanged.
+- Phase 0 guardrails: ADRs for the layered architecture and async I/O/job queue
+  (`docs/developer/adr/`), fake catalog/downloader/VLC boundary fakes in
+  `tests/fakes/`, real 1.1.6 config and library fixtures in `tests/fixtures/`,
+  a reproducible `scripts/benchmarks.py` baseline harness, and report-only
+  formatting, expanded-lint, strict-type, and coverage CI checks plus recorded
+  1.1.6 baselines in `docs/developer/baselines-1.1.6.md`.
+
+### Changed
+
+- `core/config.py` delegates normalization to the shared schema and keeps
+  exact-dict JSON writes and the 1.1.6 backup/recovery behavior, including
+  `.bak` fallback and the local fallback file when the config directory is
+  unwritable.
+- Configuration writes are staged to a temporary file before replacing the
+  target so a failed write cannot leave a truncated config behind.
+- Added `platformdirs>=4.0` as a runtime dependency and moved `tomli>=2.0`
+  (Python <3.11) from the development group to runtime dependencies.
+- Documented TOML opt-in, environment overrides, backups, and path variables
+  in the configuration guide.
+
 ## [1.1.6] - 2026-12-23
 
 ### Added
@@ -373,7 +416,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Resolved Ruff lint failures and renamed an ambiguous local variable.
 
-[Unreleased]: https://github.com/alphap365/openaudio/compare/v1.1.6...HEAD
+[Unreleased]: https://github.com/alphap365/openaudio/compare/v1.1.7...HEAD
+[1.1.7]: https://github.com/alphap365/openaudio/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/alphap365/openaudio/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/alphap365/openaudio/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/alphap365/openaudio/compare/v1.1.3...v1.1.4

@@ -48,6 +48,22 @@ bash scripts/openaudio_cli --search "Artist Song"
 with `winget`, then runs `uv sync`. `openaudio.bat` runs `uv run openaudio`
 and forwards its arguments.
 
+## Benchmarks and quality baselines
+
+Run the standalone benchmark harness from a checkout to compare against the
+[recorded 1.1.6 baselines](baselines-1.1.6.md):
+
+```bash
+python scripts/benchmarks.py
+python scripts/benchmarks.py --json --output .cache/benchmarks.json
+```
+
+The script reports median timings for `openaudio --version` startup, package
+root import, matcher candidate scoring, and a 250-track no-change library
+rescan. It is a reporting aid, not a pass/fail test. CI also runs report-only
+formatting, expanded Ruff lint, strict `ty`, and coverage jobs so trends are
+visible before those checks become blocking.
+
 ## Installer for Linux, macOS, and Termux
 
 The installer clones the project into `~/.local/share/openaudio` by default, syncs its environment with uv, and creates an `openaudio` launcher in `~/.local/bin` (or `$PREFIX/bin` on Termux).

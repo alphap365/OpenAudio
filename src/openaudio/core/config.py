@@ -1,158 +1,142 @@
+"""Persistent configuration with legacy JSON defaults and opt-in TOML."""
+
+from __future__ import annotations
+
 import json
 import os
 import shutil
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
+from openaudio.config import paths, schema
+from openaudio.config.migrate import backup_path, read_raw_config
 from openaudio.core.models import DownloadOptions
 from openaudio.utils.system import get_default_music_dir
 
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "openaudio"
-CONFIG_FILE = CONFIG_DIR / "config.json"
-
-SUPPORTED_FORMATS = ("mp3", "flac", "wav", "opus", "m4a")
-SUPPORTED_SEARCH_SOURCES = ("auto", "spotify", "ytmusic")
-LEGACY_DEFAULT_NAMING_TEMPLATE = "{index:03d} - {title} - {artist}"
-
-DEFAULT_CONFIG: Dict[str, Any] = {
-    "format": "mp3",
-    "bitrate": "320k",
-    "output_dir": str(get_default_music_dir()),
-    "sequential_naming": True,
-    "naming_template": "{title}",
-    "fetch_lyrics": True,
-    "romanize_lyrics": True,
-    "save_lrc": False,
-    "embed_cover": True,
-    "overwrite": False,
-    "fill_missing_metadata": True,
-    "auto_index_downloads": True,
-    "auto_save_playlists": True,
-    "scan_library_on_start": False,
-    "search_source": "auto",
-    "cookie_file": "",
-    "archive_file": "",
-    "save_m3u": False,
-    "max_retries": 3,
-    "rate_limit_delay": 1.2,
-    "mobile_mode": False,
-    "concurrent_downloads": 3,
-    "spotify_client_id": "",
-    "spotify_client_secret": "",
-}
-
-def _coerce_int(value: Any, default: int, minimum: int | None = None, maximum: int | None = None) -> int:
-    try:
-        result = int(value)
-    except (TypeError, ValueError):
-        result = default
-    if minimum is not None:
-        result = max(minimum, result)
-    if maximum is not None:
-        result = min(maximum, result)
-    return result
-
-def _coerce_float(value: Any, default: float, minimum: float | None = None) -> float:
-    try:
-        result = float(value)
-    except (TypeError, ValueError):
-        result = default
-    if minimum is not None:
-        result = max(minimum, result)
-    return result
-
-def _coerce_choice(value: Any, default: str, choices: tuple[str, ...]) -> str:
-    text = str(value or "").strip().lower()
-    return text if text in choices else default
+ENV_PREFIX = schema.ENV_PREFIX
 
 
-def _coerce_bool(value: Any, default: bool) -> bool:
-    if isinstance(value, str):
-        text = value.strip().casefold()
-        if not text:
-            return default
-        return text in {"1", "true", "yes", "on"}
-    if value is None:
-        return default
-    return bool(value)
+def _initial_config_dir() -> Path:
+    override = os.environ.get("OPENAUDIO_CONFIG_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    # The legacy ``~/.config/openaudio`` location remains canonical in 1.1.x.
+    return paths.legacy_config_dir()
 
 
-BOOLEAN_CONFIG_KEYS = (
-    "sequential_naming",
-    "fetch_lyrics",
-    "romanize_lyrics",
-    "save_lrc",
-    "embed_cover",
-    "overwrite",
-    "fill_missing_metadata",
-    "auto_index_downloads",
-    "auto_save_playlists",
-    "scan_library_on_start",
-    "save_m3u",
-    "mobile_mode",
-)
+def _initial_config_file() -> Path:
+    override = os.environ.get("OPENAUDIO_CONFIG_FILE", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return CONFIG_DIR / "config.json"
 
 
-def _read_json_object(path: Path) -> Dict[str, Any] | None:
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+CONFIG_DIR = _initial_config_dir()
+CONFIG_FILE = _initial_config_file()
+
+SUPPORTED_FORMATS = schema.SUPPORTED_FORMATS
+SUPPORTED_SEARCH_SOURCES = schema.SUPPORTED_SEARCH_SOURCES
+LEGACY_DEFAULT_NAMING_TEMPLATE = schema.LEGACY_DEFAULT_NAMING_TEMPLATE
+CONFIG_VERSION = schema.CONFIG_VERSION
+BOOLEAN_CONFIG_KEYS = schema.BOOLEAN_CONFIG_KEYS
+DEFAULT_CONFIG: dict[str, Any] = dict(schema.DEFAULT_CONFIG)
+
+# Backwards-compatible private coercion helpers.
+_coerce_int = schema.coerce_int
+_coerce_float = schema.coerce_float
+_coerce_choice = schema.coerce_choice
+_coerce_bool = schema.coerce_bool
 
 
-def _normalize_config(data: Dict[str, Any]) -> Dict[str, Any]:
-    config = dict(DEFAULT_CONFIG)
-    config.update(data)
-    for key in BOOLEAN_CONFIG_KEYS:
-        default = bool(DEFAULT_CONFIG.get(key, False))
-        config[key] = _coerce_bool(config.get(key, default), default)
-    config["search_source"] = _coerce_choice(
-        config.get("search_source"), "auto", SUPPORTED_SEARCH_SOURCES
-    )
-    for key in ("cookie_file", "archive_file"):
-        value = config.get(key)
-        config[key] = str(value).strip() if value else ""
-    return config
+def _normalize_config(data: dict[str, Any]) -> dict[str, Any]:
+    return schema.normalize_config(data)
 
 
-def load_config() -> Dict[str, Any]:
-    if not CONFIG_FILE.exists():
+def _configured_format() -> str:
+    return os.environ.get("OPENAUDIO_CONFIG_FORMAT", "").strip().lower()
+
+
+def _sibling_toml(path: Path) -> Path:
+    return path if path.suffix.lower() == ".toml" else path.with_suffix(".toml")
+
+
+def _active_config_path() -> Path:
+    """Select the JSON or opt-in TOML config file for the current run."""
+
+    config_format = _configured_format()
+    if CONFIG_FILE.suffix.lower() == ".toml":
+        return CONFIG_FILE
+    if config_format == "toml":
+        return _sibling_toml(CONFIG_FILE)
+    if config_format == "json":
+        return CONFIG_FILE
+    sibling_toml = _sibling_toml(CONFIG_FILE)
+    if not CONFIG_FILE.exists() and sibling_toml.is_file():
+        return sibling_toml
+    return CONFIG_FILE
+
+
+def _apply_env_overrides(config: dict[str, Any]) -> dict[str, Any]:
+    overrides = schema.env_config_overrides()
+    if not overrides:
+        return config
+    merged = dict(config)
+    merged.update(overrides)
+    return schema.normalize_config(merged)
+
+
+def load_config() -> dict[str, Any]:
+    active_file = _active_config_path()
+    if not active_file.exists():
         save_config(DEFAULT_CONFIG)
-        return dict(DEFAULT_CONFIG)
+        return _apply_env_overrides(dict(DEFAULT_CONFIG))
 
-    data = _read_json_object(CONFIG_FILE)
+    data = read_raw_config(active_file)
     if data is None:
         # A corrupt/truncated config must not silently lose user settings:
         # fall back to the last good backup written by save_config().
-        data = _read_json_object(CONFIG_FILE.with_suffix(".bak"))
+        data = read_raw_config(backup_path(active_file))
     if data is None:
-        return dict(DEFAULT_CONFIG)
-    return _normalize_config(data)
+        base = dict(DEFAULT_CONFIG)
+    else:
+        base = schema.normalize_config(data)
+    return _apply_env_overrides(base)
 
 
 def get_search_source() -> str:
-    return _coerce_choice(
-        load_config().get("search_source"), "auto", SUPPORTED_SEARCH_SOURCES
+    cfg = load_config()
+    env_override = schema.env_config_overrides().get("search_source")
+    value = env_override if env_override is not None else cfg.get("search_source")
+    return schema.coerce_choice(value, "auto", SUPPORTED_SEARCH_SOURCES)
+
+
+def _serialized_config(config: dict[str, Any], target: Path) -> tuple[str, str]:
+    if target.suffix.lower() == ".toml":
+        return schema.dumps_toml(dict(config)), "toml"
+    return json.dumps(config, indent=2), "json"
+
+
+def save_config(config: dict[str, Any]) -> Path | None:
+    active_file = _active_config_path()
+    serialized, target_format = _serialized_config(config, active_file)
+    fallback_payload = (
+        json.dumps(config, indent=2)
+        if target_format != "json"
+        else serialized
     )
-
-
-def save_config(config: Dict[str, Any]) -> Path | None:
-    serialized = json.dumps(config, indent=2)
-    tmp_path = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
+    tmp_path = active_file.with_name(active_file.name + ".tmp")
     try:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        if _read_json_object(CONFIG_FILE) is not None:
+        active_file.parent.mkdir(parents=True, exist_ok=True)
+        if read_raw_config(active_file) is not None:
             # Back up only a parseable file: overwriting the last good
             # .bak with a corrupt primary defeats the recovery path.
             try:
-                shutil.copy2(CONFIG_FILE, CONFIG_FILE.with_suffix(".bak"))
+                shutil.copy2(active_file, backup_path(active_file))
             except OSError:
                 pass
-        tmp_path.write_text(serialized, encoding="utf-8")
-        os.replace(tmp_path, CONFIG_FILE)
-        return CONFIG_FILE
+        tmp_path.write_text(serialized, encoding="utf-8", newline="\n")
+        os.replace(tmp_path, active_file)
+        return active_file
     except OSError:
         try:
             tmp_path.unlink(missing_ok=True)
@@ -160,18 +144,19 @@ def save_config(config: Dict[str, Any]) -> Path | None:
             pass
         local_cfg = Path.cwd() / "openaudio_config.json"
         try:
-            local_cfg.write_text(serialized, encoding="utf-8")
+            local_cfg.write_text(fallback_payload, encoding="utf-8")
             return local_cfg
         except OSError:
             return None
+
 
 def _optional_path(value: Any) -> Path | None:
     text = str(value or "").strip()
     return Path(text).expanduser() if text else None
 
 
-def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOptions:
-    cfg = load_config()
+def get_download_options(overrides: dict[str, Any] | None = None) -> DownloadOptions:
+    cfg = _apply_env_overrides(dict(load_config()))
     if overrides:
         cfg.update({k: v for k, v in overrides.items() if v is not None})
 
@@ -192,7 +177,7 @@ def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOpt
 
     def flag(key: str) -> bool:
         default = bool(DEFAULT_CONFIG.get(key, False))
-        return _coerce_bool(cfg.get(key, default), default)
+        return schema.coerce_bool(cfg.get(key, default), default)
 
     return DownloadOptions(
         format=fmt,
@@ -205,10 +190,14 @@ def get_download_options(overrides: Dict[str, Any] | None = None) -> DownloadOpt
         embed_cover=flag("embed_cover"),
         overwrite=flag("overwrite"),
         fill_missing_metadata=flag("fill_missing_metadata"),
-        max_retries=_coerce_int(cfg.get("max_retries", 3), 3, minimum=0, maximum=10),
-        rate_limit_delay=_coerce_float(cfg.get("rate_limit_delay", 1.2), 1.2, minimum=0.0),
+        max_retries=schema.coerce_int(
+            cfg.get("max_retries", 3), 3, minimum=0, maximum=10
+        ),
+        rate_limit_delay=schema.coerce_float(
+            cfg.get("rate_limit_delay", 1.2), 1.2, minimum=0.0
+        ),
         mobile_mode=flag("mobile_mode"),
-        concurrent_downloads=_coerce_int(
+        concurrent_downloads=schema.coerce_int(
             cfg.get("concurrent_downloads", 3), 3, minimum=1, maximum=5
         ),
         cookie_file=_optional_path(cfg.get("cookie_file")),

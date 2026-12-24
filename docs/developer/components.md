@@ -24,7 +24,27 @@ This page maps the source package to its primary responsibilities. Paths are rel
 </tr>
 <tr>
 <td align="center"><code>core/config.py</code></td>
-<td align="center">Configuration persistence and creation of <code>DownloadOptions</code></td>
+<td align="center">Legacy-compatible configuration persistence and creation of <code>DownloadOptions</code> (delegates schema and TOML handling)</td>
+</tr>
+<tr>
+<td align="center"><code>domain/errors.py</code></td>
+<td align="center">Typed error taxonomy shared by core, application, and UI layers</td>
+</tr>
+<tr>
+<td align="center"><code>config/schema.py</code></td>
+<td align="center">Configuration defaults, coercion, validation, environment overrides, and JSON/TOML codecs</td>
+</tr>
+<tr>
+<td align="center"><code>config/paths.py</code></td>
+<td align="center">Legacy and platform-aware config, data, cache, and log directories with environment overrides</td>
+</tr>
+<tr>
+<td align="center"><code>config/migrate.py</code></td>
+<td align="center">Atomic backed-up config writes and opt-in JSON-to-TOML migration</td>
+</tr>
+<tr>
+<td align="center"><code>infrastructure/logging.py</code></td>
+<td align="center">Log level resolution, rotating file output, and secret redaction</td>
 </tr>
 <tr>
 <td align="center"><code>core/batch.py</code></td>

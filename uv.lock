@@ -1417,13 +1417,15 @@ wheels = [
 
 [[package]]
 name = "pyopenaudio"
-version = "1.1.6"
+version = "1.1.7"
 source = { editable = "." }
 dependencies = [
     { name = "anyascii" },
     { name = "mutagen" },
     { name = "pillow", version = "12.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "platformdirs", version = "4.12.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "platformdirs", version = "4.14.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "python-vlc" },
     { name = "rapidfuzz", version = "3.14.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "rapidfuzz", version = "3.14.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -1434,6 +1436,7 @@ dependencies = [
     { name = "textual" },
     { name = "textual-image", version = "0.12.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "textual-image", version = "0.14.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "tomli", marker = "python_full_version < '3.11'" },
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "websockets", version = "17.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "yt-dlp", version = "2026.10.21", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -1451,7 +1454,6 @@ dev = [
     { name = "pytest-vcr" },
     { name = "respx" },
     { name = "ruff" },
-    { name = "tomli", marker = "python_full_version < '3.11'" },
     { name = "tox", version = "4.65.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "tox", version = "4.67.21", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "ty" },
@@ -1462,6 +1464,7 @@ requires-dist = [
     { name = "anyascii", specifier = ">=0.3.2" },
     { name = "mutagen", specifier = ">=1.47.0" },
     { name = "pillow", specifier = ">=10.0.0" },
+    { name = "platformdirs", specifier = ">=4.0" },
     { name = "python-vlc", specifier = ">=3.0.20123" },
     { name = "rapidfuzz", specifier = ">=3.0.0" },
     { name = "requests", specifier = ">=2.31.0" },
@@ -1470,6 +1473,7 @@ requires-dist = [
     { name = "spotipyfree", specifier = ">=1.9.15" },
     { name = "textual", specifier = ">=0.50.0" },
     { name = "textual-image", specifier = ">=0.12.0" },
+    { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
     { name = "websockets", specifier = ">=14.0" },
     { name = "yt-dlp", specifier = ">=2024.8.0" },
     { name = "ytmusicapi", specifier = ">=1.10.0" },
@@ -1484,7 +1488,6 @@ dev = [
     { name = "pytest-vcr", specifier = ">=1.0" },
     { name = "respx", specifier = ">=0.20" },
     { name = "ruff", specifier = ">=0.17.6" },
-    { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
     { name = "tox", specifier = ">=4.0" },
     { name = "ty", specifier = ">=0.0.107" },
 ]

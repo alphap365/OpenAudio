@@ -14,6 +14,7 @@ from typing import Generator, Optional, TypedDict
 from mutagen import File as MutagenFile
 
 from openaudio.core.models import PlaylistInfo, TrackMetadata
+from openaudio.domain.errors import LibraryError as DomainLibraryError
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ AUDIO_EXTENSIONS = frozenset(
 DATABASE_FILENAME = ".openaudio-library.sqlite3"
 
 
-class LibraryError(RuntimeError):
+class LibraryError(DomainLibraryError):
     """Raised when a library operation cannot be completed."""
 
 

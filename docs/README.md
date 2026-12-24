@@ -22,6 +22,9 @@
 
 - [🏗️ Architecture](developer/architecture.md) — How a query becomes a tagged audio file.
 - [🗺️ Version 2 roadmap](developer/v2-roadmap.md) — Structural, faster, modern, and advanced plan for 2.0.
+- [📐 ADR 0001: Layered architecture](developer/adr/0001-layered-architecture.md) — Package layers, dependency direction, and compatibility shims.
+- [⚡ ADR 0002: Async I/O and job queue](developer/adr/0002-async-io-and-job-queue.md) — Concurrency, cancellation, caching, and queue design.
+- [📊 1.1.6 baselines](developer/baselines-1.1.6.md) — Recorded startup, matching, scanning, and coverage numbers for regression tracking.
 - [🧩 Components](developer/components.md) — The module map.
 - [🐍 Python API](developer/python-api.md) — Embed OpenAudio in your own code.
 - [🚀 Bun and npm package launcher](developer/package.md) — Install and run through Bun or npm.

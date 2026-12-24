@@ -1,15 +1,123 @@
+from __future__ import annotations
+
 import argparse
+import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from openaudio import __version__
-from openaudio.core.batch import read_batch_inputs
-from openaudio.core.config import get_download_options, get_search_source
-from openaudio.ui.cli import execute_download, execute_stream, run_diagnostics
-from openaudio.ui.mobile import MobileTUI
-from openaudio.ui.progress import DownloadUI
-from openaudio.ui.tui import OpenAudioApp
-from openaudio.utils.system import is_narrow_screen, is_termux
+
+
+# Thin lazy wrappers keep the historical module-level patch points used by
+# tests and callers while avoiding UI/VLC/network imports at module import time.
+def get_download_options(overrides: dict[str, Any] | None = None) -> Any:
+    from openaudio.core.config import get_download_options as _impl
+
+    return _impl(overrides)
+
+
+def get_search_source() -> str:
+    from openaudio.core.config import get_search_source as _impl
+
+    return _impl()
+
+
+def read_batch_inputs(batch_file: Path | str) -> list[str]:
+    from openaudio.core.batch import read_batch_inputs as _impl
+
+    return _impl(batch_file)
+
+
+def is_termux() -> bool:
+    from openaudio.utils.system import is_termux as _impl
+
+    return _impl()
+
+
+def is_narrow_screen(threshold: int = 70) -> bool:
+    from openaudio.utils.system import is_narrow_screen as _impl
+
+    return _impl(threshold)
+
+
+def OpenAudioApp() -> Any:  # noqa: N802 - compatibility name
+    from openaudio.ui.tui import OpenAudioApp as _impl
+
+    return _impl()
+
+
+def MobileTUI() -> Any:  # noqa: N802 - compatibility name
+    from openaudio.ui.mobile import MobileTUI as _impl
+
+    return _impl()
+
+
+def DownloadUI(*args: Any, **kwargs: Any) -> Any:  # noqa: N802 - compatibility name
+    from openaudio.ui.progress import DownloadUI as _impl
+
+    return _impl(*args, **kwargs)
+
+
+def execute_download(
+    query_or_url: str,
+    options: Any,
+    is_batch: bool = False,
+    mobile: bool = False,
+    search_source: str = "",
+) -> int:
+    from openaudio.ui.cli import execute_download as _impl
+
+    return _impl(
+        query_or_url,
+        options,
+        is_batch=is_batch,
+        mobile=mobile,
+        search_source=search_source,
+    )
+
+
+def execute_stream(
+    query_or_url: str,
+    search_source: str = "",
+    cookie_file: Path | str | None = None,
+) -> int:
+    from openaudio.ui.cli import execute_stream as _impl
+
+    return _impl(
+        query_or_url, search_source=search_source, cookie_file=cookie_file
+    )
+
+
+def run_diagnostics() -> None:
+    from openaudio.ui.cli import run_diagnostics as _impl
+
+    _impl()
+
+
+def _configure_logging_from_env() -> None:
+    if not (
+        os.environ.get("OPENAUDIO_LOG_LEVEL", "").strip()
+        or os.environ.get("OPENAUDIO_LOG_FILE", "").strip()
+    ):
+        return
+    try:
+        from openaudio.infrastructure.logging import (
+            collect_secret_values,
+            configure_from_env,
+        )
+
+        secrets: tuple[str, ...] = ()
+        try:
+            from openaudio.core.config import load_config
+
+            secrets = collect_secret_values(load_config())
+        except Exception:
+            secrets = ()
+        configure_from_env(secrets=secrets)
+    except Exception:
+        pass
+
 
 def normalize_quality(q: str | None) -> str | None:
     if not q:
@@ -206,6 +314,7 @@ def handle_reserved_command(command: str) -> None:
 
 def main():
     args = parse_args()
+    _configure_logging_from_env()
 
     command = (args.url_or_query or "").strip().lower()
     if (
