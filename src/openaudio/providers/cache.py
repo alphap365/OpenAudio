@@ -119,7 +119,10 @@ async def run_blocking(
         ctx.cancellation.raise_if_cancelled()
     coro = asyncio.to_thread(func, *args, **kwargs)
     if ctx is not None and ctx.timeout is not None:
-        result = await asyncio.wait_for(coro, timeout=ctx.timeout)
+        try:
+            result = await asyncio.wait_for(coro, timeout=ctx.timeout)
+        except asyncio.TimeoutError as exc:
+            raise TimeoutError(f"Blocking call timed out after {ctx.timeout}s") from exc
     else:
         result = await coro
     if ctx is not None and ctx.cancellation is not None:

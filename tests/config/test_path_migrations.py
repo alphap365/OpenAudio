@@ -64,6 +64,7 @@ def test_platform_config_migration_honors_env_and_keeps_legacy(tmp_path, monkeyp
 
 def test_platform_config_migration_skips_missing_and_same_path(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("OPENAUDIO_CONFIG_DIR", str(tmp_path / "platform-config"))
     with pytest.raises(ConfigurationError, match="not found"):
         migrate.migrate_config_to_platform()
 
