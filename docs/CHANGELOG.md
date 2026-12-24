@@ -13,6 +13,32 @@ All notable changes to OpenAudio are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.8] - 2026-12-24
+
+### Added
+
+- Layered package foundations: pure `domain` models and errors, provider
+  protocols (`CatalogProvider`, `AudioSource`, `RequestContext`) with an
+  in-process `ProviderRegistry`, application `CancellationToken`, typed events,
+  and a bounded concurrency `JobQueue` with retries and cooperative cancellation.
+- `openaudio.api` documented public import surface for models, errors, provider
+  protocols, application primitives, caches, and the HTTP client.
+- `infrastructure.http.HttpClient` built on `httpx` with connection pooling,
+  timeouts, per-host concurrency limits, cookie loading and persistence, and
+  jittered retries for idempotent or explicitly opted-in requests. `httpx` is
+  now a runtime dependency.
+- `infrastructure.cache` with an LRU/TTL memory cache, a SQLite-backed disk
+  cache, content-addressed artwork blobs, and a tiered cache with async
+  single-flight loading.
+- Silent `openaudio.core.models` compatibility shim re-exporting
+  `openaudio.domain.models`, including `Candidate`.
+
+### Changed
+
+- Legacy `core.*` modules remain canonical and importable without warnings in
+  1.1.x; config format, library database schema, and on-disk files are
+  unchanged.
+
 ## [1.1.7] - 2026-12-24
 
 ### Added
@@ -416,7 +442,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Resolved Ruff lint failures and renamed an ambiguous local variable.
 
-[Unreleased]: https://github.com/alphap365/openaudio/compare/v1.1.7...HEAD
+[Unreleased]: https://github.com/alphap365/openaudio/compare/v1.1.8...HEAD
+[1.1.8]: https://github.com/alphap365/openaudio/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/alphap365/openaudio/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/alphap365/openaudio/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/alphap365/openaudio/compare/v1.1.4...v1.1.5

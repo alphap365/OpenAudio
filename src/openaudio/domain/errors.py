@@ -99,3 +99,10 @@ class LibraryError(OpenAudioError):
     """The local library database or playlist operation failed."""
 
     code = "library_error"
+
+
+class OperationCancelled(OpenAudioError):
+    """A cooperative cancellation token requested work to stop."""
+
+    code = "cancelled"
+    exit_code = 130

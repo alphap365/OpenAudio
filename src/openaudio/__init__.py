@@ -7,7 +7,7 @@ import sys as _sys
 from types import ModuleType as _ModuleType
 from typing import Any
 
-__version__ = "1.1.7"
+__version__ = "1.1.8"
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     "check_internet_connection": (

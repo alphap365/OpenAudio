@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyopenaudio"
-version = "1.1.7"
+version = "1.1.8"
 description = "Lightweight, cross-platform music downloader and offline music player for YouTube Music & Spotify."
 readme = "README.md"
 authors = [{name = "alphap365", email = "arajitpaul2010@gmail.com"}]
@@ -42,6 +42,7 @@ dependencies = [
     "rich>=13.7.0",
     "mutagen>=1.47.0",
     "requests>=2.31.0",
+    "httpx>=0.27.0",
     "platformdirs>=4.0",
     "rapidfuzz>=3.0.0",
     "spotipyfree>=1.9.15",

@@ -43,10 +43,20 @@ Explicit Spotify and YouTube URLs are never rerouted. `DownloadPipeline.search_t
 
 ## Supporting services
 
+- `openaudio.api` is the documented public import surface for models, error
+  taxonomy, provider protocols, application primitives, caches, and HTTP client.
+- `domain/models.py` holds the track, playlist, download-option, progress, and
+  candidate models; `domain/errors.py` holds the typed error taxonomy.
+- `providers/` defines the `CatalogProvider` and `AudioSource` protocols,
+  `RequestContext`, and an explicit in-process `ProviderRegistry`.
+- `app/` provides cooperative cancellation (`CancellationToken`), typed events,
+  and the bounded-concurrency `JobQueue` used by new application-layer code.
+- `infrastructure/http.py` and `infrastructure/cache.py` provide the async
+  `httpx` client and the memory/disk/tiered caches with artwork blobs.
 - `ui/tui/queue.py` provides the pure playback queue model used by the Stream tab.
 - `core/library.py` stores the SQLite library, favorites, playlists (including the virtual Liked Songs view), and artist aggregations.
 - `core/config.py` loads and saves user settings and builds `DownloadOptions`.
-- `core/models.py` contains track, playlist, download-option, and progress models.
+- `core/models.py` is a silent compatibility shim re-exporting `domain/models.py`; the remaining `core/*` modules stay canonical through 1.1.x.
 - `core/spotify.py` provides the shared, thread-safe, throttled Spotify catalog used by search and enrichment.
 - `core/sources.py` resolves SoundCloud and Bandcamp metadata for direct links.
 - `core/batch.py` reads batch input files of URLs and queries.

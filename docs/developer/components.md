@@ -19,6 +19,10 @@ This page maps the source package to its primary responsibilities. Paths are rel
 </thead>
 <tbody>
 <tr>
+<td align="center"><code>api.py</code></td>
+<td align="center">Documented stable public import surface for models, errors, provider protocols, application primitives, caches, and HTTP client</td>
+</tr>
+<tr>
 <td align="center"><code>main.py</code></td>
 <td align="center">CLI argument parsing, quality normalization, and application-mode selection</td>
 </tr>
@@ -29,6 +33,18 @@ This page maps the source package to its primary responsibilities. Paths are rel
 <tr>
 <td align="center"><code>domain/errors.py</code></td>
 <td align="center">Typed error taxonomy shared by core, application, and UI layers</td>
+</tr>
+<tr>
+<td align="center"><code>domain/models.py</code></td>
+<td align="center">Pure track, playlist, download-option, progress, and candidate models plus album/year normalization rules</td>
+</tr>
+<tr>
+<td align="center"><code>providers/base.py</code></td>
+<td align="center"><code>CatalogProvider</code> and <code>AudioSource</code> protocols plus the per-request <code>RequestContext</code></td>
+</tr>
+<tr>
+<td align="center"><code>providers/registry.py</code></td>
+<td align="center">Explicit in-process provider registry and <code>default_registry</code></td>
 </tr>
 <tr>
 <td align="center"><code>config/schema.py</code></td>
@@ -43,8 +59,28 @@ This page maps the source package to its primary responsibilities. Paths are rel
 <td align="center">Atomic backed-up config writes and opt-in JSON-to-TOML migration</td>
 </tr>
 <tr>
+<td align="center"><code>app/cancellation.py</code></td>
+<td align="center">Cooperative <code>CancellationToken</code> with cancel, pause, resume, and sync/async waits</td>
+</tr>
+<tr>
+<td align="center"><code>app/events.py</code></td>
+<td align="center">Typed <code>Event</code>, <code>JobEvent</code>, <code>TrackProgress</code>, and <code>JobState</code> definitions</td>
+</tr>
+<tr>
+<td align="center"><code>app/jobs.py</code></td>
+<td align="center">Bounded-concurrency async/sync <code>JobQueue</code> with retries, cancellation, and event emission</td>
+</tr>
+<tr>
 <td align="center"><code>infrastructure/logging.py</code></td>
 <td align="center">Log level resolution, rotating file output, and secret redaction</td>
+</tr>
+<tr>
+<td align="center"><code>infrastructure/cache.py</code></td>
+<td align="center">LRU/TTL memory cache, SQLite disk cache, content-addressed artwork blobs, and async single-flight tiered cache</td>
+</tr>
+<tr>
+<td align="center"><code>infrastructure/http.py</code></td>
+<td align="center">Async <code>httpx</code> client with pooling, timeouts, per-host limits, cookie handling, and jittered retries</td>
 </tr>
 <tr>
 <td align="center"><code>core/batch.py</code></td>
@@ -52,7 +88,7 @@ This page maps the source package to its primary responsibilities. Paths are rel
 </tr>
 <tr>
 <td align="center"><code>core/models.py</code></td>
-<td align="center"><code>TrackMetadata</code>, <code>PlaylistInfo</code>, <code>DownloadOptions</code>, <code>DownloadProgress</code>, and <code>TrackStatus</code></td>
+<td align="center">Silent compatibility shim re-exporting <code>domain/models.py</code></td>
 </tr>
 <tr>
 <td align="center"><code>core/pipeline.py</code></td>

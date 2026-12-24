@@ -26,9 +26,9 @@ patches after the final 1.x feature release):
 | **1.2.0** | Final feature release of the 1.x series (expected). Phases 3–4: app service + typed events, TUI controllers/screens, CLI subcommands + `--json`, dependency consolidation, advanced Must-haves; config/DB/path migrations become canonical (backed up); shims warn. |
 | **2.0.0** | Breaking cutover. Phase 5 removes deprecated shims, sets Python ≥3.11, flips the extras layout and TOML-only/platform paths, finalizes the plugin API, and ships deferred Should-haves. |
 
-> **Status:** `1.1.7` is implemented on `main` (Phase 0 guardrails plus the
-> first half of Phase 1). The next release is `1.1.8` (remaining Phase 1
-> foundations). Work lands on `main` in short-lived branches; see
+> **Status:** `1.1.8` is implemented on `main` (Phase 1 foundations
+> complete). The next release is `1.1.9` (Phase 2 core extraction, speed,
+> and library foundations). Work lands on `main` in short-lived branches; see
 > [Release and branching strategy](#release-and-branching-strategy).
 
 ## Contents
