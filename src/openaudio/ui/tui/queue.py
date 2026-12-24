@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-import random
-from typing import List, Optional, Sequence
 
-from openaudio.core.models import TrackMetadata
+from openaudio.domain.models import TrackMetadata
 
 REPEAT_MODES = ("off", "all", "one")
 
@@ -15,25 +15,25 @@ REPEAT_MODES = ("off", "all", "one")
 @dataclass(frozen=True)
 class QueueEntry:
     track: TrackMetadata
-    path: Optional[Path] = None
-    library_id: Optional[int] = None
-    query: Optional[str] = None
+    path: Path | None = None
+    library_id: int | None = None
+    query: str | None = None
 
 
 class PlaybackQueue:
     """Ordered playback queue with shuffle, repeat and history-safe stepping."""
 
     def __init__(self) -> None:
-        self.entries: List[QueueEntry] = []
+        self.entries: list[QueueEntry] = []
         self.index: int = -1
         self.source_label: str = ""
         self.shuffle: bool = False
         self.repeat: str = "off"
-        self._order: List[int] = []
+        self._order: list[int] = []
         self._random = random.Random()
 
     @property
-    def current(self) -> Optional[QueueEntry]:
+    def current(self) -> QueueEntry | None:
         if 0 <= self.index < len(self.entries):
             return self.entries[self.index]
         return None
@@ -54,7 +54,7 @@ class PlaybackQueue:
         if keep_current_first and 0 <= self.index < len(self.entries):
             others = [index for index in indices if index != self.index]
             self._random.shuffle(others)
-            self._order = [self.index] + others
+            self._order = [self.index, *others]
             return
         self._random.shuffle(indices)
         self._order = indices
@@ -90,7 +90,7 @@ class PlaybackQueue:
         self.source_label = ""
         self._order = []
 
-    def next_index(self, *, auto: bool = False) -> Optional[int]:
+    def next_index(self, *, auto: bool = False) -> int | None:
         if not self.entries:
             return None
         if self.index < 0:
@@ -104,7 +104,7 @@ class PlaybackQueue:
             return self._order[0]
         return None
 
-    def previous_index(self) -> Optional[int]:
+    def previous_index(self) -> int | None:
         if not self.entries or self.index < 0:
             return None
         position = self._position()
@@ -121,17 +121,19 @@ class PlaybackQueue:
 
     def cycle_repeat(self) -> str:
         current = self.repeat if self.repeat in REPEAT_MODES else "off"
-        self.repeat = REPEAT_MODES[(REPEAT_MODES.index(current) + 1) % len(REPEAT_MODES)]
+        self.repeat = REPEAT_MODES[
+            (REPEAT_MODES.index(current) + 1) % len(REPEAT_MODES)
+        ]
         return self.repeat
 
-    def remove(self, index: int) -> Optional[QueueEntry]:
+    def remove(self, index: int) -> QueueEntry | None:
         if not 0 <= index < len(self.entries):
             return None
         removed = self.entries[index]
         was_current = index == self.index
         old_position = self._position() if was_current else -1
         self.entries.pop(index)
-        new_order: List[int] = []
+        new_order: list[int] = []
         for order_index in self._order:
             if order_index == index:
                 continue

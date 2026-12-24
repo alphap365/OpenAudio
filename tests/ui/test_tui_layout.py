@@ -1,11 +1,12 @@
 import asyncio
+import itertools
+
+from textual.widgets import Button, DataTable, Input
+from tui_test_helpers import _click, _wait_for
 
 from openaudio.core.models import DownloadOptions
 from openaudio.ui import tui
 from openaudio.ui.tui import OpenAudioApp
-from textual.widgets import Button, DataTable, Input
-
-from tui_test_helpers import _wait_for, _click
 
 
 def test_top_tabs_fit_and_stay_centered_at_common_terminal_widths(monkeypatch):
@@ -31,14 +32,11 @@ def test_top_tabs_fit_and_stay_centered_at_common_terminal_widths(monkeypatch):
 
                 assert bar.region.height == 5
                 assert all(region.height == 3 for region in regions)
-                assert bar.region.bottom - 1 > max(
-                    region.bottom for region in regions
-                )
+                assert bar.region.bottom - 1 > max(region.bottom for region in regions)
                 assert all(region.x >= 0 for region in regions)
                 assert all(region.right <= width for region in regions)
                 assert all(
-                    left.right < right.x
-                    for left, right in zip(regions, regions[1:])
+                    left.right < right.x for left, right in itertools.pairwise(regions)
                 )
                 assert regions[0].x + regions[-1].right == width
                 assert len(app.query("#mini-player")) == 0
@@ -90,7 +88,9 @@ def test_library_tab_fits_a_compact_terminal(monkeypatch, tmp_path):
                 "btn-playlist-rename",
                 "btn-playlist-delete",
             ):
-                assert app.query_one(f"#{widget_id}").region.bottom <= pane.region.bottom
+                assert (
+                    app.query_one(f"#{widget_id}").region.bottom <= pane.region.bottom
+                )
 
             await _click(pilot, "#lib-tab-artists")
             await pilot.pause()
@@ -101,7 +101,9 @@ def test_library_tab_fits_a_compact_terminal(monkeypatch, tmp_path):
                 "btn-artist-play",
                 "btn-artist-queue",
             ):
-                assert app.query_one(f"#{widget_id}").region.bottom <= pane.region.bottom
+                assert (
+                    app.query_one(f"#{widget_id}").region.bottom <= pane.region.bottom
+                )
 
     asyncio.run(verify_compact_layout())
 
@@ -116,9 +118,7 @@ def test_expanded_lyrics_keep_the_stream_card_frame_inside_the_pane(monkeypatch)
             app.action_switch_tab("stream")
             lines = [(index * 5.0, f"Lyric line {index}") for index in range(1, 30)]
             app._on_stream_lyrics_ready(lines, None, app._stream_generation)
-            await _wait_for(
-                pilot, lambda: len(app._stream_lyric_widgets) == len(lines)
-            )
+            await _wait_for(pilot, lambda: len(app._stream_lyric_widgets) == len(lines))
 
             app._set_stream_lyrics_expanded(True)
             await _wait_for(
@@ -255,7 +255,7 @@ def test_settings_option_rows_fit_inside_card_at_narrow_widths(monkeypatch):
                         ]
                         assert all(
                             left.right < right.x
-                            for left, right in zip(regions, regions[1:])
+                            for left, right in itertools.pairwise(regions)
                         )
 
     asyncio.run(verify_layout())

@@ -28,9 +28,7 @@ def test_job_queue_runs_async_and_blocking_jobs_and_emits_events():
         def blocking(value: int) -> int:
             return value * 2
 
-        async with JobQueue(
-            max_concurrency=2, event_sink=events.append
-        ) as queue:
+        async with JobQueue(max_concurrency=2, event_sink=events.append) as queue:
             async_job = queue.submit(add, 2, 3, name="add")
             sync_job = queue.submit(blocking, 7, name="blocking")
             assert await async_job == 5
@@ -110,8 +108,7 @@ def test_job_queue_retries_retryable_errors_until_success():
         retry_events = [
             event
             for event in events
-            if isinstance(event, JobEvent)
-            and event.message.startswith("Retrying")
+            if isinstance(event, JobEvent) and event.message.startswith("Retrying")
         ]
         assert len(retry_events) == 2
         assert all(event.error is not None for event in retry_events)

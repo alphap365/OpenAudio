@@ -41,9 +41,9 @@ def test_pure_layers_do_not_import_ui_or_network_stacks():
             ]
         )
     )
-    assert all(
-        line.endswith(" False") for line in result.stdout.splitlines()
-    ), result.stdout
+    assert all(line.endswith(" False") for line in result.stdout.splitlines()), (
+        result.stdout
+    )
 
 
 def test_public_api_import_is_silent_and_ui_free():

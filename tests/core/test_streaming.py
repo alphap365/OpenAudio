@@ -23,7 +23,9 @@ def test_prepare_windows_vlc_adds_dll_directory(monkeypatch, tmp_path):
 
     monkeypatch.setattr(streaming, "_VLC_DLL_HANDLES", handles)
     monkeypatch.setattr(streaming, "_VLC_DLL_PATHS", set())
-    monkeypatch.setattr(streaming.os, "add_dll_directory", add_dll_directory, raising=False)
+    monkeypatch.setattr(
+        streaming.os, "add_dll_directory", add_dll_directory, raising=False
+    )
     monkeypatch.setenv("VLC_PATH", str(vlc_path))
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
     monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path / "ProgramFiles (x86)"))
@@ -34,7 +36,7 @@ def test_prepare_windows_vlc_adds_dll_directory(monkeypatch, tmp_path):
 
     assert added_paths == [str(vlc_path)]
     assert handles == [handle]
-    assert streaming._VLC_DLL_PATHS == {str(vlc_path.resolve()).casefold()}
+    assert {str(vlc_path.resolve()).casefold()} == streaming._VLC_DLL_PATHS
     assert streaming.os.environ["VLC_PLUGIN_PATH"] == str(vlc_path / "plugins")
 
 
@@ -49,7 +51,9 @@ def test_prepare_windows_vlc_reports_missing_dll_directory_api(monkeypatch, tmp_
     monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path / "ProgramFiles (x86)"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
 
-    with pytest.raises(RuntimeError, match="does not support adding DLL search directories"):
+    with pytest.raises(
+        RuntimeError, match="does not support adding DLL search directories"
+    ):
         streaming.AudioStreamer._prepare_windows_vlc()
 
 
@@ -83,9 +87,10 @@ def test_resolve_stream_forwards_cookie_file(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
 
-    assert streaming.AudioStreamer.resolve_stream(
-        track, cookie_file=cookie_file
-    ) == ("https://audio.example/stream", {})
+    assert streaming.AudioStreamer.resolve_stream(track, cookie_file=cookie_file) == (
+        "https://audio.example/stream",
+        {},
+    )
     assert matcher_calls == [cookie_file]
     assert ydl_options[0]["cookiefile"] == str(cookie_file.expanduser())
 
@@ -230,11 +235,86 @@ def test_resolve_stream_tries_next_candidate_after_extraction_error(monkeypatch)
         {},
     )
     assert visited == [
-        *["https://youtube.com/watch?v=bad"] * len(
-            streaming.AudioDownloader.CLIENT_PROFILES
-        ),
+        *["https://youtube.com/watch?v=bad"]
+        * len(streaming.AudioDownloader.CLIENT_PROFILES),
         "https://youtube.com/watch?v=good",
     ]
+
+
+def test_resolve_candidate_caches_by_video_id_and_cookie_mode(monkeypatch):
+    calls = []
+
+    class FakeYoutubeDL:
+        def __init__(self, _options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, url, download):
+            calls.append((url, download))
+            return {
+                "url": f"https://audio.example/{len(calls)}",
+                "http_headers": {"User-Agent": "OpenAudio test"},
+            }
+
+    monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+    first = streaming.AudioStreamer.resolve_candidate(url)
+    second = streaming.AudioStreamer.resolve_candidate(url)
+    with_cookie = streaming.AudioStreamer.resolve_candidate(
+        url, cookie_file="cookies.txt"
+    )
+
+    assert (
+        first
+        == second
+        == (
+            "https://audio.example/1",
+            {"user-agent": "OpenAudio test"},
+        )
+    )
+    assert with_cookie[0] == "https://audio.example/2"
+    assert calls == [(url, False), (url, False)]
+
+
+def test_resolve_candidate_does_not_cache_failures(monkeypatch):
+    attempts = []
+
+    class FakeYoutubeDL:
+        def __init__(self, _options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, _url, download):
+            attempts.append(download)
+            if len(attempts) <= len(streaming.AudioDownloader.CLIENT_PROFILES):
+                raise RuntimeError("unavailable")
+            return {"url": "https://audio.example/stream"}
+
+    monkeypatch.setattr(streaming.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+    try:
+        streaming.AudioStreamer.resolve_candidate(url)
+    except Exception as exc:
+        assert "unavailable" in str(exc)
+    else:  # pragma: no cover - the fake fails all client profiles first
+        raise AssertionError("expected stream resolution to fail")
+
+    assert streaming.AudioStreamer.resolve_candidate(url) == (
+        "https://audio.example/stream",
+        {},
+    )
 
 
 def test_play_track_starts_vlc_with_stream_headers_and_releases_resources(monkeypatch):
@@ -454,9 +534,7 @@ def test_execute_stream_forwards_explicit_cookie_file(monkeypatch, tmp_path):
     assert played == [(track, cookie_file)]
 
 
-def test_open_local_session_uses_file_uri_for_relative_path(
-    monkeypatch, tmp_path
-):
+def test_open_local_session_uses_file_uri_for_relative_path(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     relative = Path("Song #1.mp3")
     (tmp_path / relative).write_bytes(b"audio")

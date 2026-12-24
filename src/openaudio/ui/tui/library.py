@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING
 
 from textual import work
 from textual.widgets import Button, DataTable, Input, Label, Select
 
-from openaudio.core.library import (
+from openaudio.library.repository import (
     LibraryItem,
     MetadataRepairResult,
     MusicLibrary,
@@ -30,7 +30,7 @@ class LibraryTabMixin:
     # ------------------------------------------------------------------
     # Library sub-tabs and shared helpers
     # ------------------------------------------------------------------
-    def switch_library_tab(self: "OpenAudioApp", tab_name: str) -> None:
+    def switch_library_tab(self: OpenAudioApp, tab_name: str) -> None:
         if tab_name not in LIBRARY_TABS:
             return
         self.active_library_tab = tab_name
@@ -47,12 +47,12 @@ class LibraryTabMixin:
                 button.add_class("lib-subtab")
         self._refresh_library_active_subtab()
 
-    def toggle_library_playlists(self: "OpenAudioApp") -> None:
+    def toggle_library_playlists(self: OpenAudioApp) -> None:
         # Kept as a compatibility shim for callers of the old toggle button.
         self.switch_library_tab("playlists")
 
     def _refresh_library_active_subtab(
-        self: "OpenAudioApp", query: Optional[str] = None
+        self: OpenAudioApp, query: str | None = None
     ) -> None:
         if query is None:
             query = self.query_one("#library-search-input", Input).value
@@ -75,23 +75,21 @@ class LibraryTabMixin:
         )
 
     def _entries_from_library_items(
-        self: "OpenAudioApp", items: List[LibraryItem]
-    ) -> List[QueueEntry]:
+        self: OpenAudioApp, items: list[LibraryItem]
+    ) -> list[QueueEntry]:
         return [self._entry_from_library_item(item) for item in items]
 
     # ------------------------------------------------------------------
     # Songs sub-tab
     # ------------------------------------------------------------------
-    def _get_library(self: "OpenAudioApp") -> MusicLibrary:
+    def _get_library(self: OpenAudioApp) -> MusicLibrary:
         output_dir = Path(self.download_options.output_dir).expanduser().resolve()
         with self._library_lock:
             if self.library is None or self.library.root != output_dir:
                 self.library = MusicLibrary(output_dir)
             return self.library
 
-    def refresh_library_table(
-        self: "OpenAudioApp", query: str | None = None
-    ) -> None:
+    def refresh_library_table(self: OpenAudioApp, query: str | None = None) -> None:
         if query is None:
             query = self.query_one("#library-search-input", Input).value
         try:
@@ -122,10 +120,7 @@ class LibraryTabMixin:
         track_label = "TRACK" if total_tracks == 1 else "TRACKS"
         if items and query.strip():
             match_label = "MATCH" if len(items) == 1 else "MATCHES"
-            status = (
-                f"{len(items)} {match_label} · "
-                f"{total_tracks} {track_label}"
-            )
+            status = f"{len(items)} {match_label} · {total_tracks} {track_label}"
         elif items:
             status = f"{total_tracks} {track_label}"
         elif query.strip():
@@ -144,14 +139,14 @@ class LibraryTabMixin:
         self._refresh_library_artists(query.strip())
 
     def _set_library_status(
-        self: "OpenAudioApp", message: str, *, error: bool = False
+        self: OpenAudioApp, message: str, *, error: bool = False
     ) -> None:
         label = self.query_one("#library-status", Label)
         label.update(message)
         label.set_class(error, "library-status-error")
 
     def _selected_library_item(
-        self: "OpenAudioApp",
+        self: OpenAudioApp,
     ) -> LibraryItem | None:
         table = self.query_one("#library-table", DataTable)
         row = table.cursor_row
@@ -160,9 +155,7 @@ class LibraryTabMixin:
             return None
         return self.library_items_cache[row]
 
-    def _play_library_item(
-        self: "OpenAudioApp", item: LibraryItem
-    ) -> None:
+    def _play_library_item(self: OpenAudioApp, item: LibraryItem) -> None:
         self.action_switch_tab("stream")
         items = self.library_items_cache
         start_index = next(
@@ -175,13 +168,13 @@ class LibraryTabMixin:
         entries = self._entries_from_library_items(items)
         self.play_entries(entries, start_index, "Library · Songs")
 
-    def play_selected_library_track(self: "OpenAudioApp") -> None:
+    def play_selected_library_track(self: OpenAudioApp) -> None:
         item = self._selected_library_item()
         if item is None:
             return
         self._play_library_item(item)
 
-    def queue_selected_library_track(self: "OpenAudioApp") -> None:
+    def queue_selected_library_track(self: OpenAudioApp) -> None:
         item = self._selected_library_item()
         if item is None:
             return
@@ -190,7 +183,7 @@ class LibraryTabMixin:
         )
         self._set_library_status(f"ADDED TO QUEUE: {item.metadata.title.upper()}")
 
-    def toggle_selected_library_favorite(self: "OpenAudioApp") -> None:
+    def toggle_selected_library_favorite(self: OpenAudioApp) -> None:
         item = self._selected_library_item()
         if item is None:
             return
@@ -208,7 +201,7 @@ class LibraryTabMixin:
     # Playlists sub-tab
     # ------------------------------------------------------------------
     def _refresh_library_playlists(
-        self: "OpenAudioApp", query: Optional[str] = None
+        self: OpenAudioApp, query: str | None = None
     ) -> None:
         try:
             table = self.query_one("#library-playlists-table", DataTable)
@@ -225,7 +218,7 @@ class LibraryTabMixin:
             except Exception:
                 query = ""
         query_folded = query.strip().casefold()
-        playlist_data: List[Tuple[str, Optional[int], str, List[LibraryItem]]] = [
+        playlist_data: list[tuple[str, int | None, str, list[LibraryItem]]] = [
             (LIKED_PLAYLIST_KEY, None, "Liked Songs", liked_items)
         ]
         for playlist in playlists:
@@ -244,8 +237,8 @@ class LibraryTabMixin:
             self.selected_playlist_key = LIKED_PLAYLIST_KEY
 
         table.clear()
-        rows: List[dict] = []
-        cache: Dict[str, List[LibraryItem]] = {}
+        rows: list[dict] = []
+        cache: dict[str, list[LibraryItem]] = {}
         for key, playlist_id, name, items in playlist_data:
             cache[key] = items
             if query_folded and query_folded not in name.casefold():
@@ -294,14 +287,14 @@ class LibraryTabMixin:
         if self.selected_playlist_key not in cache:
             self.selected_playlist_key = LIKED_PLAYLIST_KEY
 
-    def _selected_playlist_key(self: "OpenAudioApp") -> str:
+    def _selected_playlist_key(self: OpenAudioApp) -> str:
         table = self.query_one("#library-playlists-table", DataTable)
         row = table.cursor_row
         if row is not None and 0 <= row < len(self.library_playlist_rows_cache):
             return str(self.library_playlist_rows_cache[row]["key"])
         return self.selected_playlist_key
 
-    def _playlist_name_for_key(self: "OpenAudioApp", key: str) -> str:
+    def _playlist_name_for_key(self: OpenAudioApp, key: str) -> str:
         if key == LIKED_PLAYLIST_KEY:
             return "Liked Songs"
         if key.startswith("id:"):
@@ -314,9 +307,7 @@ class LibraryTabMixin:
                     return playlist.name
         return "Playlist"
 
-    def _playlist_tracks_for_key(
-        self: "OpenAudioApp", key: str
-    ) -> List[LibraryItem]:
+    def _playlist_tracks_for_key(self: OpenAudioApp, key: str) -> list[LibraryItem]:
         if key in self.library_playlist_tracks_cache:
             return self.library_playlist_tracks_cache[key]
         library = self._get_library()
@@ -329,10 +320,10 @@ class LibraryTabMixin:
                 return []
         return []
 
-    def toggle_selected_playlist(self: "OpenAudioApp") -> None:
+    def toggle_selected_playlist(self: OpenAudioApp) -> None:
         self.toggle_playlist_expansion(self._selected_playlist_key())
 
-    def toggle_playlist_expansion(self: "OpenAudioApp", key: str) -> None:
+    def toggle_playlist_expansion(self: OpenAudioApp, key: str) -> None:
         if key in self.expanded_playlists:
             self.expanded_playlists.remove(key)
             self._set_library_status(
@@ -346,7 +337,7 @@ class LibraryTabMixin:
         self.selected_playlist_key = key
         self._refresh_library_playlists()
 
-    def create_library_playlist(self: "OpenAudioApp") -> None:
+    def create_library_playlist(self: OpenAudioApp) -> None:
         self.push_screen(
             PlaylistNameDialog(
                 title="Name of the Playlist",
@@ -355,9 +346,7 @@ class LibraryTabMixin:
             self._on_playlist_name_created,
         )
 
-    def _on_playlist_name_created(
-        self: "OpenAudioApp", name: Optional[str]
-    ) -> None:
+    def _on_playlist_name_created(self: OpenAudioApp, name: str | None) -> None:
         if not name:
             return
         clean_name = name.strip()
@@ -379,7 +368,7 @@ class LibraryTabMixin:
         self._refresh_library_playlists()
         self._set_library_status(f"CREATED PLAYLIST: {clean_name.upper()}")
 
-    def add_selected_to_playlist(self: "OpenAudioApp") -> None:
+    def add_selected_to_playlist(self: OpenAudioApp) -> None:
         item = self._selected_library_item()
         if item is None:
             return
@@ -415,7 +404,7 @@ class LibraryTabMixin:
             else f"ALREADY IN {playlist.name.upper()}"
         )
 
-    def play_selected_playlist(self: "OpenAudioApp") -> None:
+    def play_selected_playlist(self: OpenAudioApp) -> None:
         key = self._selected_playlist_key()
         items = self._playlist_tracks_for_key(key)
         if not items:
@@ -430,7 +419,7 @@ class LibraryTabMixin:
             f"Playlist · {name}",
         )
 
-    def queue_selected_playlist(self: "OpenAudioApp") -> None:
+    def queue_selected_playlist(self: OpenAudioApp) -> None:
         key = self._selected_playlist_key()
         items = self._playlist_tracks_for_key(key)
         if not items:
@@ -444,12 +433,10 @@ class LibraryTabMixin:
         noun = "TRACK" if count == 1 else "TRACKS"
         self._set_library_status(f"ADDED {count} {noun} FROM {name.upper()} TO QUEUE")
 
-    def rename_selected_playlist(self: "OpenAudioApp") -> None:
+    def rename_selected_playlist(self: OpenAudioApp) -> None:
         key = self._selected_playlist_key()
         if key == LIKED_PLAYLIST_KEY:
-            self._set_library_status(
-                "LIKED SONGS CANNOT BE RENAMED", error=True
-            )
+            self._set_library_status("LIKED SONGS CANNOT BE RENAMED", error=True)
             return
         if not key.startswith("id:"):
             return
@@ -464,15 +451,13 @@ class LibraryTabMixin:
         )
 
     def _on_playlist_name_renamed(
-        self: "OpenAudioApp", key: str, name: Optional[str]
+        self: OpenAudioApp, key: str, name: str | None
     ) -> None:
         if not name:
             return
         clean_name = name.strip()
         if not clean_name:
-            self._set_library_status(
-                "ENTER A NEW PLAYLIST NAME FIRST", error=True
-            )
+            self._set_library_status("ENTER A NEW PLAYLIST NAME FIRST", error=True)
             return
         try:
             playlist_id = int(key.split(":", 1)[1])
@@ -483,12 +468,10 @@ class LibraryTabMixin:
         self.refresh_library_table()
         self._set_library_status(f"RENAMED PLAYLIST TO: {clean_name.upper()}")
 
-    def delete_selected_playlist(self: "OpenAudioApp") -> None:
+    def delete_selected_playlist(self: OpenAudioApp) -> None:
         key = self._selected_playlist_key()
         if key == LIKED_PLAYLIST_KEY:
-            self._set_library_status(
-                "LIKED SONGS CANNOT BE DELETED", error=True
-            )
+            self._set_library_status("LIKED SONGS CANNOT BE DELETED", error=True)
             return
         if not key.startswith("id:"):
             return
@@ -505,12 +488,10 @@ class LibraryTabMixin:
         self.refresh_library_table()
         self._set_library_status(f"DELETED PLAYLIST: {name.upper()}")
 
-    def remove_selected_playlist_track(self: "OpenAudioApp") -> None:
+    def remove_selected_playlist_track(self: OpenAudioApp) -> None:
         selection = self.selected_playlist_track
         if selection is None:
-            self._set_library_status(
-                "SELECT A PLAYLIST TRACK FIRST", error=True
-            )
+            self._set_library_status("SELECT A PLAYLIST TRACK FIRST", error=True)
             return
         key, item = selection
         try:
@@ -535,9 +516,7 @@ class LibraryTabMixin:
         self.refresh_library_table()
         self._set_library_status(message)
 
-    def _handle_playlist_row_selected(
-        self: "OpenAudioApp", row: int
-    ) -> None:
+    def _handle_playlist_row_selected(self: OpenAudioApp, row: int) -> None:
         if not 0 <= row < len(self.library_playlist_rows_cache):
             return
         entry = self.library_playlist_rows_cache[row]
@@ -567,9 +546,7 @@ class LibraryTabMixin:
     # ------------------------------------------------------------------
     # Artists sub-tab
     # ------------------------------------------------------------------
-    def _refresh_library_artists(
-        self: "OpenAudioApp", query: str = ""
-    ) -> None:
+    def _refresh_library_artists(self: OpenAudioApp, query: str = "") -> None:
         try:
             table = self.query_one("#library-artists-table", DataTable)
             artists = self._get_library().list_artists()
@@ -583,8 +560,7 @@ class LibraryTabMixin:
             if not query_folded or query_folded in artist.name.casefold()
         ]
         self.library_artist_cache = [
-            (artist.name, artist.track_count, artist.album_count)
-            for artist in visible
+            (artist.name, artist.track_count, artist.album_count) for artist in visible
         ]
         table.clear()
         for index, (name, track_count, album_count) in enumerate(
@@ -601,9 +577,7 @@ class LibraryTabMixin:
             self.library_selected_artist = names[0] if names else None
         self._show_artist_tracks(self.library_selected_artist)
 
-    def _show_artist_tracks(
-        self: "OpenAudioApp", artist_name: Optional[str]
-    ) -> None:
+    def _show_artist_tracks(self: OpenAudioApp, artist_name: str | None) -> None:
         table = self.query_one("#library-artist-tracks-table", DataTable)
         table.clear()
         self.library_artist_tracks_cache = []
@@ -627,19 +601,16 @@ class LibraryTabMixin:
                 key=str(item.id),
             )
 
-    def _handle_artist_row_highlighted(
-        self: "OpenAudioApp", row: int
-    ) -> None:
+    def _handle_artist_row_highlighted(self: OpenAudioApp, row: int) -> None:
         if not 0 <= row < len(self.library_artist_cache):
             return
         name = self.library_artist_cache[row][0]
-        if name == self.library_selected_artist:
-            if self.library_artist_tracks_cache:
-                return
+        if name == self.library_selected_artist and self.library_artist_tracks_cache:
+            return
         self.library_selected_artist = name
         self._show_artist_tracks(name)
 
-    def play_selected_artist(self: "OpenAudioApp") -> None:
+    def play_selected_artist(self: OpenAudioApp) -> None:
         name = self.library_selected_artist
         if not name:
             self._set_library_status("SELECT AN ARTIST FIRST", error=True)
@@ -658,7 +629,7 @@ class LibraryTabMixin:
             f"Artist · {name}",
         )
 
-    def queue_selected_artist(self: "OpenAudioApp") -> None:
+    def queue_selected_artist(self: OpenAudioApp) -> None:
         name = self.library_selected_artist
         if not name:
             self._set_library_status("SELECT AN ARTIST FIRST", error=True)
@@ -677,7 +648,7 @@ class LibraryTabMixin:
         noun = "TRACK" if count == 1 else "TRACKS"
         self._set_library_status(f"ADDED {count} {noun} TO QUEUE FROM {name.upper()}")
 
-    def play_selected_artist_track(self: "OpenAudioApp") -> None:
+    def play_selected_artist_track(self: OpenAudioApp) -> None:
         table = self.query_one("#library-artist-tracks-table", DataTable)
         row = table.cursor_row
         items = self.library_artist_tracks_cache
@@ -692,14 +663,12 @@ class LibraryTabMixin:
             f"Artist · {name}",
         )
 
-    def _handle_artist_track_row_selected(
-        self: "OpenAudioApp", row: int
-    ) -> None:
+    def _handle_artist_track_row_selected(self: OpenAudioApp, row: int) -> None:
         table = self.query_one("#library-artist-tracks-table", DataTable)
         table.move_cursor(row=row)
         self.play_selected_artist_track()
 
-    def _handle_artist_row_selected(self: "OpenAudioApp", row: int) -> None:
+    def _handle_artist_row_selected(self: OpenAudioApp, row: int) -> None:
         self._handle_artist_row_highlighted(row)
         if 0 <= row < len(self.library_artist_cache):
             self.library_selected_artist = self.library_artist_cache[row][0]
@@ -708,9 +677,7 @@ class LibraryTabMixin:
     # ------------------------------------------------------------------
     # Playlist track selection helper (called from table events)
     # ------------------------------------------------------------------
-    def _handle_playlist_row_highlighted(
-        self: "OpenAudioApp", row: int
-    ) -> None:
+    def _handle_playlist_row_highlighted(self: OpenAudioApp, row: int) -> None:
         if not 0 <= row < len(self.library_playlist_rows_cache):
             return
         entry = self.library_playlist_rows_cache[row]
@@ -727,7 +694,7 @@ class LibraryTabMixin:
     # Scan, repair and legacy save helper
     # ------------------------------------------------------------------
     @work(thread=True)
-    def scan_library_folder(self: "OpenAudioApp") -> None:
+    def scan_library_folder(self: OpenAudioApp) -> None:
         self._call_ui(self._on_library_scan_started)
         try:
             result = self._get_library().scan()
@@ -736,17 +703,13 @@ class LibraryTabMixin:
             return
         self._call_ui(self._on_library_scan_complete, result)
 
-    def _on_library_scan_started(self: "OpenAudioApp") -> None:
+    def _on_library_scan_started(self: OpenAudioApp) -> None:
         self._set_library_status("SCANNING LIBRARY...")
 
-    def _on_library_scan_error(
-        self: "OpenAudioApp", error: str
-    ) -> None:
+    def _on_library_scan_error(self: OpenAudioApp, error: str) -> None:
         self._set_library_status(f"SCAN FAILED: {error}", error=True)
 
-    def _on_library_scan_complete(
-        self: "OpenAudioApp", result: ScanResult
-    ) -> None:
+    def _on_library_scan_complete(self: OpenAudioApp, result: ScanResult) -> None:
         message = (
             f"SCAN COMPLETE · {result.indexed} INDEXED · "
             f"{result.unchanged} UNCHANGED · {len(result.failures)} FAILED"
@@ -760,16 +723,14 @@ class LibraryTabMixin:
         else:
             self.query_one("#library-status", Label).tooltip = None
 
-    def repair_selected_metadata(self: "OpenAudioApp") -> None:
+    def repair_selected_metadata(self: OpenAudioApp) -> None:
         item = self._selected_library_item()
         if item is None:
             return
         self._repair_metadata_worker(item)
 
     @work(thread=True)
-    def _repair_metadata_worker(
-        self: "OpenAudioApp", item: LibraryItem
-    ) -> None:
+    def _repair_metadata_worker(self: OpenAudioApp, item: LibraryItem) -> None:
         try:
             if item.path is not None and item.path.is_file():
                 result = self._get_library().repair_metadata(
@@ -782,7 +743,9 @@ class LibraryTabMixin:
                 before = metadata.__dict__.copy()
                 MetadataEnricher.enrich(metadata, enabled=True, deep=True)
                 fields = tuple(
-                    key for key, value in before.items() if value != getattr(metadata, key)
+                    key
+                    for key, value in before.items()
+                    if value != getattr(metadata, key)
                 )
                 if fields:
                     self._get_library().add_track(metadata)
@@ -795,7 +758,7 @@ class LibraryTabMixin:
         self._call_ui(self._on_metadata_repair_complete, result)
 
     def _on_metadata_repair_complete(
-        self: "OpenAudioApp", result: MetadataRepairResult
+        self: OpenAudioApp, result: MetadataRepairResult
     ) -> None:
         self.refresh_library_table()
         if result.fields:
@@ -806,7 +769,7 @@ class LibraryTabMixin:
         else:
             self._set_library_status("NO MISSING METADATA FOUND")
 
-    def save_current_track_to_library_playlist(self: "OpenAudioApp") -> None:
+    def save_current_track_to_library_playlist(self: OpenAudioApp) -> None:
         track = self.current_track
         if track is None:
             self._set_library_status("NOTHING IS PLAYING", error=True)

@@ -3,12 +3,17 @@ from openaudio.ui.tui.queue import PlaybackQueue, QueueEntry
 
 
 def _entries(*titles: str) -> list[QueueEntry]:
-    return [QueueEntry(track=TrackMetadata(title=title, artists=["Artist"])) for title in titles]
+    return [
+        QueueEntry(track=TrackMetadata(title=title, artists=["Artist"]))
+        for title in titles
+    ]
 
 
 def test_queue_steps_through_entries_with_repeat_modes():
     queue = PlaybackQueue()
-    queue.set_entries(_entries("One", "Two", "Three"), start_index=1, source_label="Test")
+    queue.set_entries(
+        _entries("One", "Two", "Three"), start_index=1, source_label="Test"
+    )
 
     assert queue.current.track.title == "Two"
     assert queue.next_index() == 2

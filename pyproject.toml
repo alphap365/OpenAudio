@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyopenaudio"
-version = "1.1.8"
+version = "1.1.9"
 description = "Lightweight, cross-platform music downloader and offline music player for YouTube Music & Spotify."
 readme = "README.md"
 authors = [{name = "alphap365", email = "arajitpaul2010@gmail.com"}]
@@ -103,14 +103,58 @@ dev = [
 [tool.ruff]
 target-version = "py310"
 cache-dir = ".cache/ruff"
+line-length = 88
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F"]
+select = [
+    "E4",
+    "E7",
+    "E9",
+    "F",
+    "E",
+    "W",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "C4",
+    "PTH",
+    "PERF",
+    "RUF",
+    "ASYNC",
+    "S",
+]
+# Formatter owns line length; the remaining ignores cover deliberate legacy
+# patterns (best-effort cleanup, internal parameterized/static SQL, UI glyphs,
+# fixed system-binary invocations) documented for the 1.1.x line.
+ignore = [
+    "E501",
+    "PERF203",
+    "RUF001",
+    "S101",
+    "S110",
+    "S112",
+    "S310",
+    "S311",
+    "S603",
+    "S607",
+    "S608",
+    "SIM105",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S"]
+"scripts/**/*.py" = ["S"]
+# Textual compose trees keep nested context managers for layout readability.
+"src/openaudio/ui/tui/app.py" = ["SIM117"]
 
 [tool.coverage.run]
 source = ["openaudio"]
+branch = true
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
 precision = 1
+fail_under = 75.0

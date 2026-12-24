@@ -1,18 +1,16 @@
 import asyncio
 
+from textual.widgets import Button, Label
+from tui_test_helpers import _click
+
 from openaudio.core.models import DownloadOptions
 from openaudio.ui import tui
 from openaudio.ui.tui import OpenAudioApp
-from textual.widgets import Button, Label
-
-from tui_test_helpers import _click
 
 
 def test_settings_edits_apply_only_after_a_successful_save(monkeypatch):
     monkeypatch.setattr(tui.app, "load_config", lambda: {})
-    options = iter(
-        (DownloadOptions(format="mp3"), DownloadOptions(format="flac"))
-    )
+    options = iter((DownloadOptions(format="mp3"), DownloadOptions(format="flac")))
     next_options = lambda: next(options)  # noqa: E731
     monkeypatch.setattr(tui.app, "get_download_options", next_options)
     monkeypatch.setattr(tui.settings, "get_download_options", next_options)
@@ -98,8 +96,10 @@ def test_settings_about_section_shows_copyright_and_opens_links(monkeypatch):
             assert app.query_one(".about-copyright", Label).render().plain == (
                 "© 2026 OpenAudio · MIT License"
             )
-            assert app.query_one(".about-version", Label).render().plain.startswith(
-                "OpenAudio v"
+            assert (
+                app.query_one(".about-version", Label)
+                .render()
+                .plain.startswith("OpenAudio v")
             )
 
             await _click(pilot, "#btn-about-issues")

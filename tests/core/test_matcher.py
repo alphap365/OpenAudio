@@ -43,6 +43,7 @@ def test_matcher_prefers_ytmusic_sources(monkeypatch):
             ],
         ),
     )
+
     class EmptyYDL:
         def __enter__(self):
             return self
@@ -166,6 +167,7 @@ def test_matcher_copies_missing_metadata_from_canonical_song(monkeypatch):
             sources=[("https://www.youtube.com/watch?v=source12345", 90.0)],
         ),
     )
+
     class EmptyYDL:
         def __enter__(self):
             return self

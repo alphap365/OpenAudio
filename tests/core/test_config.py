@@ -141,9 +141,7 @@ def test_save_config_returns_the_primary_config_path(config_file):
     saved_path = config.save_config({"format": "flac"})
 
     assert saved_path == config_file
-    assert json.loads(config_file.read_text(encoding="utf-8")) == {
-        "format": "flac"
-    }
+    assert json.loads(config_file.read_text(encoding="utf-8")) == {"format": "flac"}
 
 
 def test_save_config_returns_fallback_path_when_primary_is_unavailable(
@@ -159,23 +157,17 @@ def test_save_config_returns_fallback_path_when_primary_is_unavailable(
 
     fallback_path = tmp_path / "openaudio_config.json"
     assert saved_path == fallback_path
-    assert json.loads(fallback_path.read_text(encoding="utf-8")) == {
-        "format": "flac"
-    }
+    assert json.loads(fallback_path.read_text(encoding="utf-8")) == {"format": "flac"}
 
 
 def test_get_search_source_reads_config(monkeypatch):
-    monkeypatch.setattr(
-        config, "load_config", lambda: {"search_source": "ytmusic"}
-    )
+    monkeypatch.setattr(config, "load_config", lambda: {"search_source": "ytmusic"})
 
     assert config.get_search_source() == "ytmusic"
 
 
 def test_get_search_source_falls_back_for_invalid_value(monkeypatch):
-    monkeypatch.setattr(
-        config, "load_config", lambda: {"search_source": "bogus"}
-    )
+    monkeypatch.setattr(config, "load_config", lambda: {"search_source": "bogus"})
 
     assert config.get_search_source() == "auto"
 

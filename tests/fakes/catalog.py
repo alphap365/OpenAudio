@@ -7,9 +7,7 @@ from collections.abc import Iterable, Mapping
 from openaudio.core.models import PlaylistInfo, TrackMetadata
 
 
-def _playlist_from_tracks(
-    query: str, tracks: Iterable[TrackMetadata]
-) -> PlaylistInfo:
+def _playlist_from_tracks(query: str, tracks: Iterable[TrackMetadata]) -> PlaylistInfo:
     return PlaylistInfo(
         title=f"Results for {query}",
         author="Fake Catalog",

@@ -1,7 +1,8 @@
 """Reusable widgets and modal dialogs for the Textual interface."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import ClassVar
 
 from rich.text import Text
 from textual.app import ComposeResult
@@ -16,7 +17,7 @@ from textual_image.widget import Image as _AutoImage
 
 
 class SeekBar(Widget):
-    BINDINGS = [
+    BINDINGS: ClassVar[list[Binding | tuple[str, str] | tuple[str, str, str]]] = [
         Binding("left", "seek_backward", "", show=False),
         Binding("right", "seek_forward", "", show=False),
     ]
@@ -93,7 +94,7 @@ class DialogAction:
     label: str
 
 
-class ActionDialog(ModalScreen[Optional[str]]):
+class ActionDialog(ModalScreen[str | None]):
     CSS = """
     .action-dialog-screen {
         align: center middle;
@@ -135,14 +136,16 @@ class ActionDialog(ModalScreen[Optional[str]]):
     }
     """
 
-    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
+    BINDINGS: ClassVar[list[Binding | tuple[str, str] | tuple[str, str, str]]] = [
+        Binding("escape", "cancel", "Cancel", show=False)
+    ]
 
     def __init__(
         self,
         title: str,
         message: str,
         actions: Sequence[DialogAction],
-        cancel_value: Optional[str] = None,
+        cancel_value: str | None = None,
     ) -> None:
         if not actions:
             raise ValueError("An action dialog requires at least one action")
@@ -200,7 +203,7 @@ class FilenameConflictScreen(ActionDialog):
         )
 
 
-class PlaylistNameDialog(ModalScreen[Optional[str]]):
+class PlaylistNameDialog(ModalScreen[str | None]):
     """Modal prompt that asks for a playlist name."""
 
     CSS = """
@@ -258,7 +261,9 @@ class PlaylistNameDialog(ModalScreen[Optional[str]]):
     }
     """
 
-    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
+    BINDINGS: ClassVar[list[Binding | tuple[str, str] | tuple[str, str, str]]] = [
+        Binding("escape", "cancel", "Cancel", show=False)
+    ]
 
     def __init__(
         self,

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, List, Optional, Tuple
-
 from bisect import bisect_right
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
@@ -16,11 +15,11 @@ from textual import work
 from textual.containers import VerticalScroll
 from textual.widgets import Button, DataTable, Input, Label
 
-from openaudio.core.lyrics import LyricsFetcher
-from openaudio.core.models import TrackMetadata, is_missing_album
-from openaudio.core.pipeline import DownloadPipeline
 from openaudio.core.romanize import romanize_text
 from openaudio.core.streaming import AudioStreamer, VLCStreamSession
+from openaudio.domain.models import TrackMetadata, is_missing_album
+from openaudio.download.lyrics import LyricsFetcher
+from openaudio.download.pipeline import DownloadPipeline
 from openaudio.utils.formatting import format_duration
 
 from .artwork import (
@@ -40,7 +39,9 @@ logger = logging.getLogger(__name__)
 
 
 class StreamTabMixin:
-    def _set_stream_status(self: "OpenAudioApp", message: str, tone: str = "idle") -> None:
+    def _set_stream_status(
+        self: OpenAudioApp, message: str, tone: str = "idle"
+    ) -> None:
         label = self.query_one("#stream-status", Label)
         for candidate in ("idle", "busy", "ok", "error"):
             label.remove_class(f"stream-status-{candidate}")
@@ -48,21 +49,21 @@ class StreamTabMixin:
         label.update(message)
 
     def _set_stream_play_pause_button(
-        self: "OpenAudioApp", label: str, *, disabled: bool
+        self: OpenAudioApp, label: str, *, disabled: bool
     ) -> None:
         button = self.query_one("#btn-stream-play-pause", Button)
         button.label = label
         button.disabled = disabled
 
     def _set_stream_stop_button(
-        self: "OpenAudioApp", label: str, *, visible: bool
+        self: OpenAudioApp, label: str, *, visible: bool
     ) -> None:
         button = self.query_one("#btn-stream-stop", Button)
         button.label = label
         button.disabled = not visible
         button.set_class(not visible, "hidden")
 
-    def _reset_stream_visuals(self: "OpenAudioApp") -> None:
+    def _reset_stream_visuals(self: OpenAudioApp) -> None:
         self._reset_stream_artwork()
         self._reset_stream_lyrics()
         self.query_one("#stream-time-label", Label).update("00:00 / 00:00")
@@ -71,7 +72,7 @@ class StreamTabMixin:
         seek_bar.disabled = True
 
     @staticmethod
-    def _parse_local_file_input(query: str) -> Optional[Path]:
+    def _parse_local_file_input(query: str) -> Path | None:
         if not query.lower().startswith("file://"):
             return None
         parsed = urlparse(query)
@@ -84,7 +85,7 @@ class StreamTabMixin:
             return None
         return Path(raw_path)
 
-    def _local_track_metadata(self: "OpenAudioApp", path: Path) -> TrackMetadata:
+    def _local_track_metadata(self: OpenAudioApp, path: Path) -> TrackMetadata:
         try:
             item = self._get_library().find_track_by_path(path)
             if item is not None:
@@ -92,7 +93,7 @@ class StreamTabMixin:
         except Exception:
             pass
         try:
-            from openaudio.core.library import _read_local_metadata
+            from openaudio.library.repository import _read_local_metadata
 
             metadata, _, _ = _read_local_metadata(path)
             return metadata
@@ -102,7 +103,7 @@ class StreamTabMixin:
                 source_provider="local",
             )
 
-    def _start_local_input(self: "OpenAudioApp", path: Path) -> None:
+    def _start_local_input(self: OpenAudioApp, path: Path) -> None:
         if not path.is_file():
             self._set_stream_status(f"LOCAL AUDIO FILE NOT FOUND: {path}", "error")
             return
@@ -118,7 +119,7 @@ class StreamTabMixin:
             self._refresh_stream_queue_ui()
         self.start_local_stream(path, track)
 
-    def start_stream(self: "OpenAudioApp", track: Optional[TrackMetadata] = None) -> None:
+    def start_stream(self: OpenAudioApp, track: TrackMetadata | None = None) -> None:
         if self.is_stream_loading:
             self._set_stream_status("A track is already being prepared", "busy")
             return
@@ -155,7 +156,7 @@ class StreamTabMixin:
         self.run_stream_worker(query, generation, track, preserve_queue)
 
     def start_local_stream(
-        self: "OpenAudioApp", path: Path, track: TrackMetadata
+        self: OpenAudioApp, path: Path, track: TrackMetadata
     ) -> None:
         if self.is_stream_loading:
             self._set_stream_status("A track is already being prepared", "busy")
@@ -180,9 +181,9 @@ class StreamTabMixin:
 
     @work(thread=True)
     def run_local_stream_worker(
-        self: "OpenAudioApp", path: Path, track: TrackMetadata, generation: int
+        self: OpenAudioApp, path: Path, track: TrackMetadata, generation: int
     ) -> None:
-        session: Optional[VLCStreamSession] = None
+        session: VLCStreamSession | None = None
         try:
             session = AudioStreamer.open_local_session(path)
             session.play()
@@ -202,15 +203,15 @@ class StreamTabMixin:
 
     @work(thread=True)
     def run_stream_worker(
-        self: "OpenAudioApp",
+        self: OpenAudioApp,
         query: str,
         generation: int,
-        track: Optional[TrackMetadata] = None,
+        track: TrackMetadata | None = None,
         preserve_queue: bool = False,
     ) -> None:
-        session: Optional[VLCStreamSession] = None
+        session: VLCStreamSession | None = None
         try:
-            queue_tracks: Optional[List[TrackMetadata]] = None
+            queue_tracks: list[TrackMetadata] | None = None
             queue_source = "Direct input"
             if track is None:
                 playlist = DownloadPipeline.resolve_input(
@@ -255,12 +256,12 @@ class StreamTabMixin:
             self._call_ui(self._on_stream_error, str(exc), generation)
 
     def _on_stream_ready(
-        self: "OpenAudioApp",
+        self: OpenAudioApp,
         session: VLCStreamSession,
         track: TrackMetadata,
         generation: int,
         path: Path | None = None,
-        queue_tracks: Optional[List[TrackMetadata]] = None,
+        queue_tracks: list[TrackMetadata] | None = None,
         queue_source: str = "Direct input",
     ) -> None:
         if generation != self._stream_generation:
@@ -307,16 +308,14 @@ class StreamTabMixin:
         self._set_stream_status("PLAYING", "ok")
         self._refresh_stream_progress()
         seek_bar.focus()
-        self._stream_timer = self.set_interval(
-            0.5, self._refresh_stream_progress
-        )
+        self._stream_timer = self.set_interval(0.5, self._refresh_stream_progress)
         columns, rows = self._stream_artwork_size()
         self.load_stream_artwork(track, generation, columns, rows, path)
         if self.fetch_lyrics:
             self.load_stream_lyrics(track, generation)
         self._refresh_stream_queue_ui()
 
-    def _stream_artwork_size(self: "OpenAudioApp") -> Tuple[int, int]:
+    def _stream_artwork_size(self: OpenAudioApp) -> tuple[int, int]:
         width = self.size.width or 80
         height = self.size.height or 24
         if width < 60 or height < 28:
@@ -329,7 +328,7 @@ class StreamTabMixin:
 
     @work(thread=True, group="stream-art", exclusive=True)
     def load_stream_artwork(
-        self: "OpenAudioApp",
+        self: OpenAudioApp,
         track: TrackMetadata,
         generation: int,
         columns: int,
@@ -360,7 +359,7 @@ class StreamTabMixin:
         )
 
     def _on_stream_artwork_ready(
-        self: "OpenAudioApp",
+        self: OpenAudioApp,
         art: PILImage.Image,
         generation: int,
         columns: int,
@@ -374,7 +373,7 @@ class StreamTabMixin:
         widget.image = art
         widget.remove_class("hidden")
 
-    def _set_stream_meta_label(self: "OpenAudioApp", selector: str, text: str) -> None:
+    def _set_stream_meta_label(self: OpenAudioApp, selector: str, text: str) -> None:
         label = self.query_one(selector, Label)
         label.update(Text(text))
         if text:
@@ -382,7 +381,7 @@ class StreamTabMixin:
         else:
             label.add_class("hidden")
 
-    def _reset_stream_artwork(self: "OpenAudioApp") -> None:
+    def _reset_stream_artwork(self: OpenAudioApp) -> None:
         widget = self.query_one("#stream-art", AlbumArt)
         widget.image = None
         widget.styles.width = "auto"
@@ -394,20 +393,20 @@ class StreamTabMixin:
         self._set_stream_meta_label("#stream-album-label", "")
 
     @work(thread=True, group="stream-lyrics", exclusive=True)
-    def load_stream_lyrics(self: "OpenAudioApp", track: TrackMetadata, generation: int) -> None:
+    def load_stream_lyrics(
+        self: OpenAudioApp, track: TrackMetadata, generation: int
+    ) -> None:
         try:
             plain_lyrics, synced_lyrics = LyricsFetcher.fetch_lyrics(track)
             lines = LyricsFetcher.parse_lrc(synced_lyrics)
         except Exception:
             plain_lyrics, lines = None, []
-        self._call_ui(
-            self._on_stream_lyrics_ready, lines, plain_lyrics, generation
-        )
+        self._call_ui(self._on_stream_lyrics_ready, lines, plain_lyrics, generation)
 
     def _on_stream_lyrics_ready(
-        self: "OpenAudioApp",
-        lines: List[Tuple[float, str]],
-        plain_lyrics: Optional[str],
+        self: OpenAudioApp,
+        lines: list[tuple[float, str]],
+        plain_lyrics: str | None,
         generation: int,
     ) -> None:
         if generation != self._stream_generation:
@@ -451,7 +450,7 @@ class StreamTabMixin:
         self._refresh_stream_lyrics(force=True)
 
     async def _apply_stream_lyrics(
-        self: "OpenAudioApp", lines: List[Tuple[float, str]], generation: int
+        self: OpenAudioApp, lines: list[tuple[float, str]], generation: int
     ) -> None:
         full = self.query_one("#stream-lyrics-full", VerticalScroll)
         await full.remove_children()
@@ -475,19 +474,19 @@ class StreamTabMixin:
         if self._stream_lyrics_expanded:
             self._scroll_full_lyrics_to_current(force=True)
 
-    def _display_lyric_text(self: "OpenAudioApp", text: str) -> str:
+    def _display_lyric_text(self: OpenAudioApp, text: str) -> str:
         if self.romanize_lyrics:
             return romanize_text(text)
         return text
 
-    def _refresh_stream_lyric_text(self: "OpenAudioApp") -> None:
+    def _refresh_stream_lyric_text(self: OpenAudioApp) -> None:
         widgets = self._stream_lyric_widgets
-        for widget, (_, text) in zip(widgets, self._stream_lyrics):
+        for widget, (_, text) in zip(widgets, self._stream_lyrics, strict=False):
             widget.update(self._display_lyric_text(text) or " ")
         self._refresh_stream_lyrics(force=True)
 
     def _refresh_stream_lyrics(
-        self: "OpenAudioApp", current_seconds: Optional[float] = None, force: bool = False
+        self: OpenAudioApp, current_seconds: float | None = None, force: bool = False
     ) -> None:
         lines = self._stream_lyrics
         if not lines:
@@ -535,7 +534,7 @@ class StreamTabMixin:
                 widgets[index].add_class("lyric-line-active")
             self._scroll_full_lyrics_to_current()
 
-    def _scroll_full_lyrics_to_current(self: "OpenAudioApp", force: bool = False) -> None:
+    def _scroll_full_lyrics_to_current(self: OpenAudioApp, force: bool = False) -> None:
         if not self._stream_lyrics_expanded and not force:
             return
         widgets = self._stream_lyric_widgets
@@ -552,12 +551,12 @@ class StreamTabMixin:
         else:
             widget.scroll_visible(animate=False)
 
-    def _toggle_stream_lyrics_expanded(self: "OpenAudioApp") -> None:
+    def _toggle_stream_lyrics_expanded(self: OpenAudioApp) -> None:
         if not self._stream_lyrics:
             return
         self._set_stream_lyrics_expanded(not self._stream_lyrics_expanded)
 
-    def _reveal_lyrics_preview(self: "OpenAudioApp") -> None:
+    def _reveal_lyrics_preview(self: OpenAudioApp) -> None:
         toggle = self.query_one("#btn-stream-lyrics-toggle", Button)
         if not toggle.has_class("hidden"):
             toggle.scroll_visible(animate=False)
@@ -566,7 +565,7 @@ class StreamTabMixin:
         if not preview.has_class("hidden"):
             preview.scroll_visible(animate=False)
 
-    def _set_stream_lyrics_expanded(self: "OpenAudioApp", expanded: bool) -> None:
+    def _set_stream_lyrics_expanded(self: OpenAudioApp, expanded: bool) -> None:
         self._stream_lyrics_expanded = expanded
         full = self.query_one("#stream-lyrics-full", VerticalScroll)
         toggle = self.query_one("#btn-stream-lyrics-toggle", Button)
@@ -579,7 +578,7 @@ class StreamTabMixin:
             toggle.label = "SHOW FULL LYRICS"
             self.call_after_refresh(self._scroll_stream_card_to_top)
 
-    def _reveal_full_lyrics(self: "OpenAudioApp") -> None:
+    def _reveal_full_lyrics(self: OpenAudioApp) -> None:
         self._scroll_full_lyrics_to_current(force=True)
         card = self.query_one(".stream-card")
         toggle = self.query_one("#btn-stream-lyrics-toggle", Button)
@@ -587,11 +586,11 @@ class StreamTabMixin:
         # the sheet gets the rest of the card instead of being pushed off-screen.
         card.scroll_to_widget(toggle, top=True, animate=False)
 
-    def _scroll_stream_card_to_top(self: "OpenAudioApp") -> None:
+    def _scroll_stream_card_to_top(self: OpenAudioApp) -> None:
         card = self.query_one(".stream-card")
         card.scroll_to(y=0, animate=False)
 
-    def _reset_stream_lyrics(self: "OpenAudioApp") -> None:
+    def _reset_stream_lyrics(self: OpenAudioApp) -> None:
         self._stream_lyrics = []
         self._stream_lyric_times = []
         self._stream_lyric_index = -1
@@ -609,9 +608,7 @@ class StreamTabMixin:
         self._clear_stream_lyrics_widgets(full)
         self.call_after_refresh(self._scroll_stream_card_to_top)
 
-    def _clear_stream_lyrics_widgets(
-        self: "OpenAudioApp", full: VerticalScroll
-    ) -> None:
+    def _clear_stream_lyrics_widgets(self: OpenAudioApp, full: VerticalScroll) -> None:
         async def clear() -> None:
             try:
                 await full.remove_children()
@@ -619,14 +616,12 @@ class StreamTabMixin:
                 logger.debug("Could not clear lyric widgets", exc_info=True)
 
         try:
-            self.run_worker(
-                clear, group="stream-lyrics-view", exclusive=True
-            )
+            self.run_worker(clear, group="stream-lyrics-view", exclusive=True)
         except Exception:
             logger.debug("Could not schedule lyric cleanup", exc_info=True)
 
     @staticmethod
-    def _close_stream_session(session: Optional[VLCStreamSession]) -> None:
+    def _close_stream_session(session: VLCStreamSession | None) -> None:
         if session is None:
             return
         try:
@@ -634,7 +629,7 @@ class StreamTabMixin:
         except Exception:
             logger.warning("Could not close stream session", exc_info=True)
 
-    def _detach_stream_session(self: "OpenAudioApp") -> Optional[Exception]:
+    def _detach_stream_session(self: OpenAudioApp) -> Exception | None:
         session = self.stream_session
         self.stream_session = None
         if self._stream_timer is not None:
@@ -648,7 +643,7 @@ class StreamTabMixin:
             return exc
         return None
 
-    def _on_stream_error(self: "OpenAudioApp", message: str, generation: int) -> None:
+    def _on_stream_error(self: OpenAudioApp, message: str, generation: int) -> None:
         if generation != self._stream_generation:
             return
         self.is_stream_loading = False
@@ -673,13 +668,13 @@ class StreamTabMixin:
         self._refresh_stream_queue_ui()
         self._set_stream_status(f"ERROR: {message}", "error")
 
-    def toggle_stream_playback(self: "OpenAudioApp") -> None:
+    def toggle_stream_playback(self: OpenAudioApp) -> None:
         if self.stream_session is None:
             self.start_stream()
             return
         self.toggle_stream_pause()
 
-    def toggle_stream_pause(self: "OpenAudioApp") -> None:
+    def toggle_stream_pause(self: OpenAudioApp) -> None:
         session = self.stream_session
         if session is None:
             return
@@ -696,28 +691,28 @@ class StreamTabMixin:
         except Exception as exc:
             self._set_stream_status(f"PLAYER ERROR: {exc}", "error")
 
-    def on_seek_bar_seek_requested(self: "OpenAudioApp", event: SeekBar.SeekRequested) -> None:
-        self._seek_stream_to(event.seconds)
-
-    def on_lyric_line_seek_requested(
-        self: "OpenAudioApp", event: LyricLine.SeekRequested
+    def on_seek_bar_seek_requested(
+        self: OpenAudioApp, event: SeekBar.SeekRequested
     ) -> None:
         self._seek_stream_to(event.seconds)
 
-    def _seek_stream_to(self: "OpenAudioApp", seconds: float) -> None:
+    def on_lyric_line_seek_requested(
+        self: OpenAudioApp, event: LyricLine.SeekRequested
+    ) -> None:
+        self._seek_stream_to(event.seconds)
+
+    def _seek_stream_to(self: OpenAudioApp, seconds: float) -> None:
         session = self.stream_session
         if session is None:
             return
         try:
             session.seek_to(seconds)
-            self._set_stream_status(
-                f"SEEKED TO {format_duration(seconds)}", "ok"
-            )
+            self._set_stream_status(f"SEEKED TO {format_duration(seconds)}", "ok")
             self._refresh_stream_progress()
         except (RuntimeError, ValueError) as exc:
             self._set_stream_status(str(exc), "error")
 
-    def stop_stream(self: "OpenAudioApp", update_ui: bool = True) -> None:
+    def stop_stream(self: OpenAudioApp, update_ui: bool = True) -> None:
         self._stream_generation += 1
         was_loading = self.is_stream_loading
         self.is_stream_loading = False
@@ -751,7 +746,7 @@ class StreamTabMixin:
             # was already invalid.
             logger.warning("Could not close stream session: %s", close_error)
 
-    def _refresh_stream_progress(self: "OpenAudioApp") -> None:
+    def _refresh_stream_progress(self: OpenAudioApp) -> None:
         session = self.stream_session
         if session is None:
             return
@@ -784,7 +779,7 @@ class StreamTabMixin:
         seek_bar.update_playback(current_ms, duration_ms or 0)
         self._refresh_stream_lyrics(current_ms / 1000)
 
-    def _finish_stream(self: "OpenAudioApp", message: str, tone: str) -> None:
+    def _finish_stream(self: OpenAudioApp, message: str, tone: str) -> None:
         session = self.stream_session
         self.stream_session = None
         self.is_stream_loading = False
@@ -804,7 +799,7 @@ class StreamTabMixin:
         self._refresh_stream_queue_ui()
         self._set_stream_status(message, tone)
 
-    def _auto_advance_stream(self: "OpenAudioApp") -> None:
+    def _auto_advance_stream(self: OpenAudioApp) -> None:
         next_index = self.playback_queue.next_index(auto=True)
         if next_index is None:
             self._finish_stream("PLAYBACK FINISHED", "ok")
@@ -814,7 +809,7 @@ class StreamTabMixin:
             logger.warning("Could not close finished stream: %s", close_error)
         self._start_queue_entry(next_index)
 
-    def _start_queue_entry(self: "OpenAudioApp", index: int) -> None:
+    def _start_queue_entry(self: OpenAudioApp, index: int) -> None:
         queue = self.playback_queue
         if not 0 <= index < len(queue.entries):
             return
@@ -840,14 +835,13 @@ class StreamTabMixin:
                 self._stream_from_queue = False
             return
         input_widget.value = (
-            entry.track.source_url
-            or f"{entry.track.artist_str} - {entry.track.title}"
+            entry.track.source_url or f"{entry.track.artist_str} - {entry.track.title}"
         )
         self.start_stream(track=entry.track)
 
     def play_entries(
-        self: "OpenAudioApp",
-        entries: List[QueueEntry],
+        self: OpenAudioApp,
+        entries: list[QueueEntry],
         start_index: int = 0,
         source_label: str = "",
     ) -> None:
@@ -863,8 +857,8 @@ class StreamTabMixin:
         self._start_queue_entry(self.playback_queue.index)
 
     def enqueue_entries(
-        self: "OpenAudioApp",
-        entries: List[QueueEntry],
+        self: OpenAudioApp,
+        entries: list[QueueEntry],
         source_label: str | None = None,
     ) -> int:
         if not entries:
@@ -878,7 +872,7 @@ class StreamTabMixin:
         self._set_stream_status(f"ADDED {count} {noun} TO QUEUE", "ok")
         return count
 
-    def next_track(self: "OpenAudioApp") -> None:
+    def next_track(self: OpenAudioApp) -> None:
         if not self.playback_queue.entries:
             self._set_stream_status("QUEUE IS EMPTY", "idle")
             return
@@ -891,7 +885,7 @@ class StreamTabMixin:
             return
         self._start_queue_entry(next_index)
 
-    def previous_track(self: "OpenAudioApp") -> None:
+    def previous_track(self: OpenAudioApp) -> None:
         if not self.playback_queue.entries:
             self._set_stream_status("QUEUE IS EMPTY", "idle")
             return
@@ -909,13 +903,13 @@ class StreamTabMixin:
             return
         self._start_queue_entry(previous_index)
 
-    def action_stream_previous(self: "OpenAudioApp") -> None:
+    def action_stream_previous(self: OpenAudioApp) -> None:
         self.previous_track()
 
-    def action_stream_next(self: "OpenAudioApp") -> None:
+    def action_stream_next(self: OpenAudioApp) -> None:
         self.next_track()
 
-    def toggle_stream_queue_panel(self: "OpenAudioApp") -> None:
+    def toggle_stream_queue_panel(self: OpenAudioApp) -> None:
         panel = self.query_one("#stream-queue-panel")
         if panel.has_class("hidden"):
             self._queue_panel_open = True
@@ -923,26 +917,28 @@ class StreamTabMixin:
             self._queue_panel_open = False
         self._update_compact_layout(self.size.width)
 
-    def toggle_queue_shuffle(self: "OpenAudioApp") -> None:
+    def toggle_queue_shuffle(self: OpenAudioApp) -> None:
         enabled = self.playback_queue.toggle_shuffle()
         self._refresh_stream_queue_ui()
         self._set_stream_status(
             f"SHUFFLE {'ON' if enabled else 'OFF'}", "ok" if enabled else "idle"
         )
 
-    def cycle_queue_repeat(self: "OpenAudioApp") -> None:
+    def cycle_queue_repeat(self: OpenAudioApp) -> None:
         mode = self.playback_queue.cycle_repeat()
         self._refresh_stream_queue_ui()
-        self._set_stream_status(f"REPEAT {mode.upper()}", "ok" if mode != "off" else "idle")
+        self._set_stream_status(
+            f"REPEAT {mode.upper()}", "ok" if mode != "off" else "idle"
+        )
 
-    def _selected_queue_index(self: "OpenAudioApp") -> Optional[int]:
+    def _selected_queue_index(self: OpenAudioApp) -> int | None:
         table = self.query_one("#stream-queue-table", DataTable)
         row = table.cursor_row
         if row is None or not 0 <= row < len(self.playback_queue.entries):
             return None
         return row
 
-    def _play_queue_row(self: "OpenAudioApp", row: int) -> None:
+    def _play_queue_row(self: OpenAudioApp, row: int) -> None:
         if not 0 <= row < len(self.playback_queue.entries):
             return
         if self.is_stream_loading:
@@ -950,7 +946,7 @@ class StreamTabMixin:
             return
         self._start_queue_entry(row)
 
-    def remove_selected_queue_entry(self: "OpenAudioApp") -> None:
+    def remove_selected_queue_entry(self: OpenAudioApp) -> None:
         index = self._selected_queue_index()
         if index is None:
             self._set_stream_status("SELECT A QUEUE TRACK FIRST", "error")
@@ -971,7 +967,7 @@ class StreamTabMixin:
         self._refresh_stream_queue_ui()
         self._set_stream_status("REMOVED FROM QUEUE", "idle")
 
-    def clear_queue(self: "OpenAudioApp") -> None:
+    def clear_queue(self: OpenAudioApp) -> None:
         had_entries = bool(self.playback_queue.entries) or (
             self.stream_session is not None
         )
@@ -983,7 +979,7 @@ class StreamTabMixin:
             "QUEUE CLEARED" if had_entries else "QUEUE IS EMPTY", "idle"
         )
 
-    def _refresh_stream_queue_ui(self: "OpenAudioApp") -> None:
+    def _refresh_stream_queue_ui(self: OpenAudioApp) -> None:
         try:
             table = self.query_one("#stream-queue-table", DataTable)
             source = self.query_one("#stream-queue-source", Label)
@@ -1027,4 +1023,3 @@ class StreamTabMixin:
         prev_btn.disabled = not has_prev
         q_next_btn.disabled = not has_next
         q_prev_btn.disabled = not has_prev
-

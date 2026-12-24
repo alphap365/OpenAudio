@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from openaudio.core.models import (
     DownloadOptions,
@@ -57,9 +57,7 @@ class FakeDownloader:
         )
         if self.failures_remaining > 0:
             self.failures_remaining -= 1
-            raise self.error or DownloadError(
-                f"Fake download failed for {track.title}"
-            )
+            raise self.error or DownloadError(f"Fake download failed for {track.title}")
 
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(self.payload)

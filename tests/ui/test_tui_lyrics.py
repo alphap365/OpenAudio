@@ -1,7 +1,11 @@
 import asyncio
 from io import BytesIO
+from typing import ClassVar
 
 from PIL import Image as PILImage
+from textual.containers import VerticalScroll
+from textual.widgets import Button, Label
+from tui_test_helpers import _click, _wait_for
 
 from openaudio.core.models import DownloadOptions, TrackMetadata
 from openaudio.ui import tui
@@ -12,10 +16,6 @@ from openaudio.ui.tui import (
     artwork,
     stream,
 )
-from textual.widgets import Button, Label
-from textual.containers import VerticalScroll
-
-from tui_test_helpers import _wait_for, _click
 
 
 def test_stream_lyrics_preview_and_full_view_follow_the_current_line(monkeypatch):
@@ -32,9 +32,7 @@ def test_stream_lyrics_preview_and_full_view_follow_the_current_line(monkeypatch
                 (10.0, "Third line"),
             ]
             app._on_stream_lyrics_ready(lines, None, app._stream_generation)
-            await _wait_for(
-                pilot, lambda: len(app._stream_lyric_widgets) == len(lines)
-            )
+            await _wait_for(pilot, lambda: len(app._stream_lyric_widgets) == len(lines))
 
             preview = app.query_one("#stream-lyrics-preview", Label)
             toggle = app.query_one("#btn-stream-lyrics-toggle", Button)
@@ -48,7 +46,7 @@ def test_stream_lyrics_preview_and_full_view_follow_the_current_line(monkeypatch
             rendered = preview.render()
             assert rendered.plain == "First line\nSecond line\nThird line"
             bold_text = "".join(
-                rendered.plain[span.start:span.end]
+                rendered.plain[span.start : span.end]
                 for span in rendered.spans
                 if "bold" in str(span.style)
             )
@@ -83,9 +81,7 @@ def test_romanize_setting_transliterates_stream_lyrics(monkeypatch):
                 (5.0, "ਮੈਂ ਕਿਹਾ ਦੱਸ ਕੇ"),
             ]
             app._on_stream_lyrics_ready(lines, None, app._stream_generation)
-            await _wait_for(
-                pilot, lambda: len(app._stream_lyric_widgets) == len(lines)
-            )
+            await _wait_for(pilot, lambda: len(app._stream_lyric_widgets) == len(lines))
 
             widgets = app._stream_lyric_widgets
             assert widgets[0].render().plain == "jittan de shaunki"
@@ -238,7 +234,7 @@ def test_local_stream_uses_embedded_cover_at_high_resolution(monkeypatch, tmp_pa
 
     class FakeAudio:
         tags = FakeTags()
-        pictures = []
+        pictures: ClassVar[list[object]] = []
 
     monkeypatch.setattr(artwork, "MutagenFile", lambda path: FakeAudio())
 
@@ -331,9 +327,7 @@ def test_clicking_a_lyric_line_seeks_to_its_timestamp(monkeypatch):
                 (10.0, "Third line"),
             ]
             app._on_stream_lyrics_ready(lines, None, app._stream_generation)
-            await _wait_for(
-                pilot, lambda: len(app._stream_lyric_widgets) == len(lines)
-            )
+            await _wait_for(pilot, lambda: len(app._stream_lyric_widgets) == len(lines))
 
             target = app._stream_lyric_widgets[1]
             assert isinstance(target, LyricLine)

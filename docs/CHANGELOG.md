@@ -13,6 +13,48 @@ All notable changes to OpenAudio are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.9] - 2026-12-24
+
+### Added
+
+- New package layout for the download, catalog, and library layers:
+  `download/` owns archive, downloader, lyrics, M3U, pipeline, prefetch,
+  sequencer, and tagger modules; `providers/` owns the Spotify, YouTube,
+  YouTube Music, and external-source adapters plus built-in registry and cache
+  helpers; `library/` owns schema, scanner, repository, and migration code.
+  Existing `openaudio.core.*` modules remain importable as silent compatibility
+  shims.
+- Async provider methods for URL resolution, search, and audio-source lookup,
+  including bounded parallel Spotify track-detail lookups and a shared tiered
+  memory/disk cache for search results, track details, artwork, and lyrics.
+  Stream URL lookups reuse the cache per YouTube video ID and cookie mode and
+  invalidate failed entries.
+- Bounded candidate prefetch while a track is downloading. Set
+  `DownloadOptions.prefetch_candidates=True` to enable it; config-backed
+  downloads enable it by default.
+- Opt-in SQLite download archives when `archive_file` ends in `.sqlite`,
+  `.sqlite3`, or `.db`, with an idempotent importer and backup helper for
+  legacy text archives. Text archives remain the default.
+- Opt-in library schema v2 migration with backups, transactional updates,
+  rollback/restore helpers, and FTS5 search triggers. Search falls back to
+  substring matching when FTS5 is unavailable, and schema v1 remains the
+  default.
+- Opt-in config, platform config-path, and library-database location migration
+  helpers with dry-run reports and backups. Legacy JSON config, legacy library
+  locations, and existing files remain canonical and untouched by default.
+- Expanded Ruff lint rules, Ruff formatting check, and a blocking branch
+  coverage floor in CI; strict `ty` remains report-only until 1.2.0.
+
+### Changed
+
+- `openaudio.core.archive`, `downloader`, `lyrics`, `m3u`, `pipeline`,
+  `sequencer`, `tagger`, `sources`, `spotify`, `youtube`, `ytmusic`, and
+  `library` are silent aliases to the new package implementations, preserving
+  existing imports and test monkeypatch points.
+- Config writes and migration copies use atomic temporary-file replacement.
+- Documentation now describes the new package layout, caches, prefetch,
+  SQLite archive option, and opt-in migration helpers.
+
 ## [1.1.8] - 2026-12-24
 
 ### Added
@@ -442,7 +484,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Resolved Ruff lint failures and renamed an ambiguous local variable.
 
-[Unreleased]: https://github.com/alphap365/openaudio/compare/v1.1.8...HEAD
+[Unreleased]: https://github.com/alphap365/openaudio/compare/v1.1.9...HEAD
+[1.1.9]: https://github.com/alphap365/openaudio/compare/v1.1.8...v1.1.9
 [1.1.8]: https://github.com/alphap365/openaudio/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/alphap365/openaudio/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/alphap365/openaudio/compare/v1.1.5...v1.1.6

@@ -123,6 +123,10 @@ for index, track in enumerate(playlist.tracks, start=1):
 
 Use `DownloadPipeline.search_tracks(query, search_source=..., limit=...)` when you need several catalog results instead of the single best match. It follows the same source order and returns a `PlaylistInfo` whose tracks can be downloaded individually.
 
+`DownloadOptions.prefetch_candidates=True` resolves upcoming track candidates in the background while the current track downloads; config-backed options enable it by default. An `archive_file` ending in `.sqlite`, `.sqlite3`, or `.db` uses the opt-in SQLite archive, while `.txt` and other paths keep the legacy text format; `openaudio.download.archive.migrate_text_archive_to_sqlite()` imports an existing text archive.
+
+Library schema v1 remains the default and opening a database never migrates it automatically. Call `MusicLibrary.migrate(dry_run=True)` to preview or `MusicLibrary.migrate(backup=True)` (or `openaudio.library.migrations.migrate_to_v2(path)`) to enable schema v2 with FTS5 search. `openaudio.config.migrate.migrate_all(dry_run=True)` reports opt-in config and platform-path migrations; legacy files stay canonical and untouched unless a migration is explicitly run.
+
 The CLI and lower-level modules share implementation details; importing these functions does not imply a stability guarantee beyond the current package API.
 
 ---

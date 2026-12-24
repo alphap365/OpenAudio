@@ -29,18 +29,13 @@ class CatalogProvider(Protocol):
 
     name: str
 
-    def can_handle_url(self, url: str) -> bool:
-        ...
+    def can_handle_url(self, url: str) -> bool: ...
 
-    async def resolve_url(
-        self, url: str, ctx: RequestContext
-    ) -> PlaylistInfo:
-        ...
+    async def resolve_url(self, url: str, ctx: RequestContext) -> PlaylistInfo: ...
 
     async def search(
         self, query: str, limit: int, ctx: RequestContext
-    ) -> PlaylistInfo:
-        ...
+    ) -> PlaylistInfo: ...
 
 
 @runtime_checkable
@@ -51,5 +46,4 @@ class AudioSource(Protocol):
 
     async def find_candidates(
         self, track: TrackMetadata, ctx: RequestContext
-    ) -> list[Candidate]:
-        ...
+    ) -> list[Candidate]: ...

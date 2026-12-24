@@ -17,6 +17,20 @@ def _no_default_music_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(DownloadOptions, "__init__", patched_init)
 
 
+@pytest.fixture(autouse=True)
+def _isolated_provider_cache(tmp_path, monkeypatch):
+    """Keep disk-backed provider caches isolated between tests."""
+
+    from openaudio.providers import cache as provider_cache
+
+    monkeypatch.setenv("OPENAUDIO_CACHE_DIR", str(tmp_path / "provider-cache"))
+    provider_cache.set_provider_cache(None)
+    try:
+        yield
+    finally:
+        provider_cache.reset_provider_cache(clear=True)
+
+
 @pytest.fixture
 def config_file(tmp_path, monkeypatch):
     config_dir = tmp_path / "config"

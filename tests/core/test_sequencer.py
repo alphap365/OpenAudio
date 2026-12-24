@@ -19,9 +19,7 @@ def test_destination_path_sanitizes_folder_and_filename(
     )
 
     assert destination == (
-        download_options.output_dir
-        / "Album_Live"
-        / "Live_Track.mp3"
+        download_options.output_dir / "Album_Live" / "Live_Track.mp3"
     )
     assert destination.parent.is_dir()
 
@@ -56,9 +54,7 @@ def test_generate_filename_supports_extended_metadata_variables(
         track_metadata, download_options, total_tracks=12, index=4
     )
 
-    assert filename == (
-        "04. Track [Synth_Pop] 186s 2-12 USABC1234567.mp3"
-    )
+    assert filename == ("04. Track [Synth_Pop] 186s 2-12 USABC1234567.mp3")
 
 
 def test_generate_filename_drops_index_when_sequential_naming_is_off(
@@ -91,9 +87,7 @@ def test_generate_filename_uses_title_only_and_requested_format(
 ):
     download_options.format = audio_format
 
-    filename = Sequencer.generate_filename(
-        track_metadata, download_options
-    )
+    filename = Sequencer.generate_filename(track_metadata, download_options)
 
     assert filename == f"Track.{audio_format}"
 
@@ -119,20 +113,18 @@ def test_filename_collision_skip_and_replace_require_user_choice(tmp_path):
     coordinator = FilenameCollisionCoordinator()
 
     assert (
-        coordinator.reserve(existing, False, lambda path, allow_replace: "skip")
-        is None
+        coordinator.reserve(existing, False, lambda path, allow_replace: "skip") is None
     )
-    assert coordinator.reserve(
-        existing, True, lambda path, allow_replace: "replace"
-    ) == existing
+    assert (
+        coordinator.reserve(existing, True, lambda path, allow_replace: "replace")
+        == existing
+    )
 
 
 def test_filename_collision_coordinator_serializes_concurrent_duplicates(tmp_path):
     path = tmp_path / "Track.mp3"
     coordinator = FilenameCollisionCoordinator()
-    first = coordinator.reserve(
-        path, False, lambda path, allow_replace: "skip"
-    )
+    first = coordinator.reserve(path, False, lambda path, allow_replace: "skip")
     assert first is not None
     prompt_called = threading.Event()
     result = []
@@ -165,7 +157,4 @@ def test_filename_collision_coordinator_discards_failed_reservation(tmp_path):
 
     coordinator.release(first, discard_reservation=True)
 
-    assert (
-        coordinator.reserve(path, False, lambda path, allow_replace: "skip")
-        == path
-    )
+    assert coordinator.reserve(path, False, lambda path, allow_replace: "skip") == path

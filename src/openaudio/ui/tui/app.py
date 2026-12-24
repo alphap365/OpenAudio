@@ -3,8 +3,9 @@
 import asyncio
 import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, ClassVar
 
 from PIL import Image as PILImage
 from rich.text import Text
@@ -26,9 +27,9 @@ from textual.widgets import (
 
 from openaudio import __version__
 from openaudio.core.config import get_download_options, load_config
-from openaudio.core.library import LibraryItem, MusicLibrary
-from openaudio.core.models import TrackMetadata
 from openaudio.core.streaming import VLCStreamSession
+from openaudio.domain.models import TrackMetadata
+from openaudio.library.repository import LibraryItem, MusicLibrary
 from openaudio.utils.system import get_default_music_dir
 
 from .download import DownloadTabMixin
@@ -37,10 +38,12 @@ from .queue import PlaybackQueue
 from .search import SearchTabMixin
 from .settings import SettingsTabMixin
 from .stream import StreamTabMixin
-from .styles import BANNER_BLOCK, CSS as APP_CSS
+from .styles import BANNER_BLOCK
+from .styles import CSS as APP_CSS
 from .widgets import AlbumArt, LyricLine, SeekBar
 
 logger = logging.getLogger(__name__)
+
 
 class OpenAudioApp(
     StreamTabMixin,
@@ -50,13 +53,12 @@ class OpenAudioApp(
     SettingsTabMixin,
     App,
 ):
-
     TITLE = f"OPENAUDIO v{__version__}"
     SUB_TITLE = ""
 
     CSS = APP_CSS
 
-    BINDINGS = [
+    BINDINGS: ClassVar[list[Binding | tuple[str, str] | tuple[str, str, str]]] = [
         Binding("1", "switch_tab('download')", "[ 1: Download ]", show=True),
         Binding("2", "switch_tab('search')", "[ 2: Search ]", show=True),
         Binding("3", "switch_tab('stream')", "[ 3: Stream ]", show=True),
@@ -97,41 +99,41 @@ class OpenAudioApp(
         self.download_options = get_download_options()
         self._shutting_down = False
         self.is_downloading = False
-        self.download_cancel_event: Optional[threading.Event] = None
-        self.download_pause_event: Optional[threading.Event] = None
+        self.download_cancel_event: threading.Event | None = None
+        self.download_pause_event: threading.Event | None = None
         self.active_tab = "download"
-        self.library: Optional[MusicLibrary] = None
-        self.library_items_cache: List[LibraryItem] = []
+        self.library: MusicLibrary | None = None
+        self.library_items_cache: list[LibraryItem] = []
         self._library_lock = threading.RLock()
-        self.current_track: Optional[TrackMetadata] = None
-        self.current_track_path: Optional[Path] = None
-        self.current_library_id: Optional[int] = None
-        self.stream_session: Optional[VLCStreamSession] = None
+        self.current_track: TrackMetadata | None = None
+        self.current_track_path: Path | None = None
+        self.current_library_id: int | None = None
+        self.stream_session: VLCStreamSession | None = None
         self.is_stream_loading = False
         self._stream_generation = 0
         self._stream_timer = None
         self.playback_queue = PlaybackQueue()
         self._queue_failure_streak = 0
         self._stream_from_queue = False
-        self._queue_panel_open: Optional[bool] = None
+        self._queue_panel_open: bool | None = None
         self.active_library_tab = "songs"
         self.expanded_playlists: set[str] = set()
         self.selected_playlist_key = "liked"
-        self.selected_playlist_track: Optional[Tuple[str, LibraryItem]] = None
-        self.library_playlist_rows_cache: List[dict] = []
-        self.library_playlist_tracks_cache: Dict[str, List[LibraryItem]] = {}
-        self.library_artist_cache: List[Tuple[str, int, int]] = []
-        self.library_artist_tracks_cache: List[LibraryItem] = []
-        self.library_selected_artist: Optional[str] = None
-        self._stream_lyrics: List[Tuple[float, str]] = []
-        self._stream_lyric_times: List[float] = []
+        self.selected_playlist_track: tuple[str, LibraryItem] | None = None
+        self.library_playlist_rows_cache: list[dict] = []
+        self.library_playlist_tracks_cache: dict[str, list[LibraryItem]] = {}
+        self.library_artist_cache: list[tuple[str, int, int]] = []
+        self.library_artist_tracks_cache: list[LibraryItem] = []
+        self.library_selected_artist: str | None = None
+        self._stream_lyrics: list[tuple[float, str]] = []
+        self._stream_lyric_times: list[float] = []
         self._stream_lyric_index = -1
-        self._stream_lyric_widgets: List[LyricLine] = []
+        self._stream_lyric_widgets: list[LyricLine] = []
         self._stream_lyrics_expanded = False
-        self._stream_art_cache: Dict[str, PILImage.Image] = {}
-        self.search_debounce_task: Optional[asyncio.Task] = None
+        self._stream_art_cache: dict[str, PILImage.Image] = {}
+        self.search_debounce_task: asyncio.Task | None = None
         self._search_generation = 0
-        self.search_results_cache: List[dict] = []
+        self.search_results_cache: list[dict] = []
         self._settings_status_timer = None
         self._activity_status = "READY"
         self._spinner_index = 0
@@ -154,7 +156,9 @@ class OpenAudioApp(
             self.search_source = "auto"
         self.active_search_source = self.search_source
         try:
-            self.concurrent_downloads = max(1, min(5, int(self.config.get("concurrent_downloads", 3))))
+            self.concurrent_downloads = max(
+                1, min(5, int(self.config.get("concurrent_downloads", 3)))
+            )
         except Exception:
             self.concurrent_downloads = 3
 
@@ -172,21 +176,41 @@ class OpenAudioApp(
             with Center():
                 with Vertical(id="download-monitor", classes="monitor-card hidden"):
                     with Horizontal(classes="monitor-top"):
-                        yield Label("● READY", id="activity-indicator", classes="activity-indicator")
+                        yield Label(
+                            "● READY",
+                            id="activity-indicator",
+                            classes="activity-indicator",
+                        )
                         yield Label("", id="monitor-counter", classes="monitor-counter")
-                    yield Label("DOWNLOADING", id="monitor-title", classes="monitor-header")
+                    yield Label(
+                        "DOWNLOADING", id="monitor-title", classes="monitor-header"
+                    )
                     yield Label("", id="track-info-label", classes="monitor-track")
                     with Horizontal(classes="progress-row"):
                         yield Label("TRACK", classes="progress-label")
-                        yield ProgressBar(total=100, show_eta=False, id="track-progress", classes="monitor-bar")
-                        yield Label("0%", id="track-percent", classes="progress-percent")
+                        yield ProgressBar(
+                            total=100,
+                            show_eta=False,
+                            id="track-progress",
+                            classes="monitor-bar",
+                        )
+                        yield Label(
+                            "0%", id="track-percent", classes="progress-percent"
+                        )
                     with Horizontal(classes="progress-meta"):
                         yield Label("", id="track-speed", classes="meta-item")
                         yield Label("", id="track-eta", classes="meta-item")
                     with Horizontal(classes="progress-row"):
                         yield Label("QUEUE", classes="progress-label")
-                        yield ProgressBar(total=100, show_eta=False, id="batch-progress", classes="monitor-bar")
-                        yield Label("0%", id="batch-percent", classes="progress-percent")
+                        yield ProgressBar(
+                            total=100,
+                            show_eta=False,
+                            id="batch-progress",
+                            classes="monitor-bar",
+                        )
+                        yield Label(
+                            "0%", id="batch-percent", classes="progress-percent"
+                        )
                     yield Label("0 / 0 tracks", id="batch-label", classes="batch-label")
                     yield Label("", id="metrics-label", classes="monitor-metrics")
 
@@ -207,11 +231,17 @@ class OpenAudioApp(
 
                 with Center():
                     with Horizontal(classes="download-actions"):
-                        yield Button("DOWNLOAD", id="btn-start-download", classes="btn-primary")
-                        yield Button("CLEAR", id="btn-clear-input", classes="btn-secondary")
+                        yield Button(
+                            "DOWNLOAD", id="btn-start-download", classes="btn-primary"
+                        )
+                        yield Button(
+                            "CLEAR", id="btn-clear-input", classes="btn-secondary"
+                        )
 
             with Center():
-                with Horizontal(id="download-controls", classes="download-controls hidden"):
+                with Horizontal(
+                    id="download-controls", classes="download-controls hidden"
+                ):
                     yield Button(
                         "PAUSE",
                         id="btn-pause-download",
@@ -242,11 +272,17 @@ class OpenAudioApp(
             )
 
             with Center(classes="search-table-container"):
-                yield DataTable(id="search-data-table", classes="search-table", zebra_stripes=True)
+                yield DataTable(
+                    id="search-data-table", classes="search-table", zebra_stripes=True
+                )
 
             with Horizontal(classes="btn-row search-actions"):
-                yield Button("DOWNLOAD", id="btn-download-search-selected", classes="btn-primary")
-                yield Button("STREAM", id="btn-stream-search-selected", classes="btn-primary")
+                yield Button(
+                    "DOWNLOAD", id="btn-download-search-selected", classes="btn-primary"
+                )
+                yield Button(
+                    "STREAM", id="btn-stream-search-selected", classes="btn-primary"
+                )
                 yield Button("CLEAR", id="btn-clear-search", classes="btn-secondary")
 
         with Vertical(id="pane-stream", classes="tab-pane-view hidden"):
@@ -292,15 +328,23 @@ class OpenAudioApp(
                         )
                     with Center(classes="stream-art-wrap"):
                         yield AlbumArt(id="stream-art", classes="stream-art hidden")
-                    yield Label("", id="stream-track-label", classes="stream-title hidden")
-                    yield Label("", id="stream-artist-label", classes="stream-artist hidden")
-                    yield Label("", id="stream-album-label", classes="stream-album hidden")
+                    yield Label(
+                        "", id="stream-track-label", classes="stream-title hidden"
+                    )
+                    yield Label(
+                        "", id="stream-artist-label", classes="stream-artist hidden"
+                    )
+                    yield Label(
+                        "", id="stream-album-label", classes="stream-album hidden"
+                    )
                     yield SeekBar(
                         id="stream-seek-bar",
                         classes="stream-seek-bar",
                         disabled=True,
                     )
-                    yield Label("00:00 / 00:00", id="stream-time-label", classes="stream-time")
+                    yield Label(
+                        "00:00 / 00:00", id="stream-time-label", classes="stream-time"
+                    )
                     yield Label(
                         "",
                         id="stream-lyrics-preview",
@@ -388,23 +432,22 @@ class OpenAudioApp(
                 "LOCAL MUSIC LIBRARY",
                 classes="section-header library-section-header",
             )
-            with Center():
-                with Horizontal(classes="library-subtab-bar"):
-                    yield Button(
-                        "SONGS",
-                        id="lib-tab-songs",
-                        classes="lib-subtab lib-subtab-active",
-                    )
-                    yield Button(
-                        "PLAYLISTS",
-                        id="lib-tab-playlists",
-                        classes="lib-subtab",
-                    )
-                    yield Button(
-                        "ARTISTS",
-                        id="lib-tab-artists",
-                        classes="lib-subtab",
-                    )
+            with Center(), Horizontal(classes="library-subtab-bar"):
+                yield Button(
+                    "SONGS",
+                    id="lib-tab-songs",
+                    classes="lib-subtab lib-subtab-active",
+                )
+                yield Button(
+                    "PLAYLISTS",
+                    id="lib-tab-playlists",
+                    classes="lib-subtab",
+                )
+                yield Button(
+                    "ARTISTS",
+                    id="lib-tab-artists",
+                    classes="lib-subtab",
+                )
             with Center():
                 yield Input(
                     placeholder="Search local tracks...",
@@ -421,15 +464,25 @@ class OpenAudioApp(
                     )
                 with Center():
                     with Horizontal(classes="library-action-stack"):
-                        yield Button("SCAN", id="btn-library-scan", classes="btn-secondary")
-                        yield Button("PLAY", id="btn-library-play", classes="btn-primary")
-                        yield Button("FAVORITE", id="btn-library-favorite", classes="btn-secondary")
+                        yield Button(
+                            "SCAN", id="btn-library-scan", classes="btn-secondary"
+                        )
+                        yield Button(
+                            "PLAY", id="btn-library-play", classes="btn-primary"
+                        )
+                        yield Button(
+                            "FAVORITE",
+                            id="btn-library-favorite",
+                            classes="btn-secondary",
+                        )
                         yield Button(
                             "QUEUE",
                             id="btn-library-queue",
                             classes="btn-secondary",
                         )
-                        yield Button("FIX TAGS", id="btn-library-repair", classes="btn-secondary")
+                        yield Button(
+                            "FIX TAGS", id="btn-library-repair", classes="btn-secondary"
+                        )
                 with Center():
                     with Horizontal(classes="library-playlist-row"):
                         yield Select(
@@ -466,7 +519,9 @@ class OpenAudioApp(
                         zebra_stripes=True,
                     )
                 with Center():
-                    with Horizontal(classes="library-action-stack library-playlist-actions"):
+                    with Horizontal(
+                        classes="library-action-stack library-playlist-actions"
+                    ):
                         yield Button(
                             "PLAY",
                             id="btn-playlist-play",
@@ -542,10 +597,14 @@ class OpenAudioApp(
                         with Horizontal(classes="toggle-row"):
                             for br in ["320k", "256k", "192k", "128k"]:
                                 is_act = br == self.selected_bitrate
-                                cls_name = "toggle-btn-active" if is_act else "toggle-btn"
+                                cls_name = (
+                                    "toggle-btn-active" if is_act else "toggle-btn"
+                                )
                                 yield Button(br, id=f"br-{br}", classes=cls_name)
 
-                    yield Label("CONCURRENT DOWNLOADS (1-5 SONGS)", classes="settings-subheader")
+                    yield Label(
+                        "CONCURRENT DOWNLOADS (1-5 SONGS)", classes="settings-subheader"
+                    )
                     with Horizontal(classes="toggle-row"):
                         for c in [1, 2, 3, 4, 5]:
                             is_act = c == self.concurrent_downloads
@@ -563,7 +622,11 @@ class OpenAudioApp(
                             cls_name = "toggle-btn-active" if is_act else "toggle-btn"
                             yield Button(label, id=f"source-{source}", classes=cls_name)
 
-                    fill_cls = "toggle-btn-active" if self.fill_missing_metadata else "toggle-btn"
+                    fill_cls = (
+                        "toggle-btn-active"
+                        if self.fill_missing_metadata
+                        else "toggle-btn"
+                    )
                     with Horizontal(classes="toggle-row"):
                         yield Button(
                             f"FILL MISSING METADATA: {'ON' if self.fill_missing_metadata else 'OFF'}",
@@ -578,20 +641,38 @@ class OpenAudioApp(
 
                     yield Label("OUTPUT DIRECTORY", classes="settings-subheader")
                     yield Input(
-                        value=str(self.config.get("output_dir", get_default_music_dir())),
+                        value=str(
+                            self.config.get("output_dir", get_default_music_dir())
+                        ),
                         id="setting-output-dir",
                         classes="settings-input",
                     )
 
                     yield Label("OPTIONS", classes="settings-subheader")
                     with Horizontal(classes="toggle-row"):
-                        art_cls = "toggle-btn-active" if self.embed_cover else "toggle-btn"
-                        yield Button(f"ARTWORK: {'ON' if self.embed_cover else 'OFF'}", id="toggle-artwork", classes=art_cls)
+                        art_cls = (
+                            "toggle-btn-active" if self.embed_cover else "toggle-btn"
+                        )
+                        yield Button(
+                            f"ARTWORK: {'ON' if self.embed_cover else 'OFF'}",
+                            id="toggle-artwork",
+                            classes=art_cls,
+                        )
 
-                        lyr_cls = "toggle-btn-active" if self.fetch_lyrics else "toggle-btn"
-                        yield Button(f"LYRICS: {'ON' if self.fetch_lyrics else 'OFF'}", id="toggle-lyrics", classes=lyr_cls)
+                        lyr_cls = (
+                            "toggle-btn-active" if self.fetch_lyrics else "toggle-btn"
+                        )
+                        yield Button(
+                            f"LYRICS: {'ON' if self.fetch_lyrics else 'OFF'}",
+                            id="toggle-lyrics",
+                            classes=lyr_cls,
+                        )
 
-                        rom_cls = "toggle-btn-active" if self.romanize_lyrics else "toggle-btn"
+                        rom_cls = (
+                            "toggle-btn-active"
+                            if self.romanize_lyrics
+                            else "toggle-btn"
+                        )
                         yield Button(
                             f"ROMANIZE: {'ON' if self.romanize_lyrics else 'OFF'}",
                             id="toggle-romanize",
@@ -608,8 +689,14 @@ class OpenAudioApp(
                             disabled=not self.fetch_lyrics,
                         )
 
-                        ovr_cls = "toggle-btn-active" if self.overwrite else "toggle-btn"
-                        yield Button(f"OVERWRITE: {'ON' if self.overwrite else 'OFF'}", id="toggle-overwrite", classes=ovr_cls)
+                        ovr_cls = (
+                            "toggle-btn-active" if self.overwrite else "toggle-btn"
+                        )
+                        yield Button(
+                            f"OVERWRITE: {'ON' if self.overwrite else 'OFF'}",
+                            id="toggle-overwrite",
+                            classes=ovr_cls,
+                        )
 
                     with Horizontal(classes="toggle-row"):
                         m3u_cls = "toggle-btn-active" if self.save_m3u else "toggle-btn"
@@ -628,9 +715,15 @@ class OpenAudioApp(
                     )
 
                     with Horizontal(classes="btn-row"):
-                        yield Button("SAVE SETTINGS", id="btn-save-settings", classes="btn-primary")
+                        yield Button(
+                            "SAVE SETTINGS",
+                            id="btn-save-settings",
+                            classes="btn-primary",
+                        )
 
-                    yield Label("", id="settings-status-label", classes="settings-status")
+                    yield Label(
+                        "", id="settings-status-label", classes="settings-status"
+                    )
 
                     with Vertical(classes="settings-about"):
                         yield Label("ABOUT", classes="settings-subheader")
@@ -642,9 +735,21 @@ class OpenAudioApp(
                             classes="about-copyright",
                         )
                         with Horizontal(classes="about-row"):
-                            yield Button("GITHUB", id="btn-about-github", classes="about-link-btn")
-                            yield Button("REPORT ISSUE", id="btn-about-issues", classes="about-link-btn")
-                            yield Button("RELEASES", id="btn-about-releases", classes="about-link-btn")
+                            yield Button(
+                                "GITHUB",
+                                id="btn-about-github",
+                                classes="about-link-btn",
+                            )
+                            yield Button(
+                                "REPORT ISSUE",
+                                id="btn-about-issues",
+                                classes="about-link-btn",
+                            )
+                            yield Button(
+                                "RELEASES",
+                                id="btn-about-releases",
+                                classes="about-link-btn",
+                            )
 
         yield Footer()
 
@@ -685,9 +790,7 @@ class OpenAudioApp(
         artists_table.add_column("TRACKS", width=8)
         artists_table.add_column("ALBUMS", width=8)
 
-        artist_tracks_table = self.query_one(
-            "#library-artist-tracks-table", DataTable
-        )
+        artist_tracks_table = self.query_one("#library-artist-tracks-table", DataTable)
         artist_tracks_table.cursor_type = "row"
         artist_tracks_table.add_column("NO", width=4)
         artist_tracks_table.add_column("TITLE", width=22)
@@ -725,7 +828,7 @@ class OpenAudioApp(
         self._render_activity()
 
     def _remember_current_track(
-        self, track: TrackMetadata, path: Optional[Path] = None
+        self, track: TrackMetadata, path: Path | None = None
     ) -> None:
         self.current_track = track
         self.current_track_path = path
@@ -1028,9 +1131,7 @@ class OpenAudioApp(
         elif btn_id == "toggle-fill-tags":
             self.fill_missing_metadata = not self.fill_missing_metadata
             btn = self.query_one("#toggle-fill-tags", Button)
-            btn.label = (
-                f"FILL MISSING METADATA: {'ON' if self.fill_missing_metadata else 'OFF'}"
-            )
+            btn.label = f"FILL MISSING METADATA: {'ON' if self.fill_missing_metadata else 'OFF'}"
             self._update_toggle_style(btn, self.fill_missing_metadata)
 
         elif btn_id == "toggle-artwork":
@@ -1044,12 +1145,8 @@ class OpenAudioApp(
             btn = self.query_one("#toggle-lyrics", Button)
             btn.label = f"LYRICS: {'ON' if self.fetch_lyrics else 'OFF'}"
             self._update_toggle_style(btn, self.fetch_lyrics)
-            self.query_one("#toggle-save-lrc", Button).disabled = (
-                not self.fetch_lyrics
-            )
-            self.query_one("#toggle-romanize", Button).disabled = (
-                not self.fetch_lyrics
-            )
+            self.query_one("#toggle-save-lrc", Button).disabled = not self.fetch_lyrics
+            self.query_one("#toggle-romanize", Button).disabled = not self.fetch_lyrics
 
         elif btn_id == "toggle-romanize":
             self.romanize_lyrics = not self.romanize_lyrics
@@ -1115,7 +1212,9 @@ class OpenAudioApp(
                 self._set_search_status(
                     "SEARCHING LOCAL LIBRARY AND CATALOG...", "busy"
                 )
-                self.search_debounce_task = asyncio.create_task(self._debounced_search(query))
+                self.search_debounce_task = asyncio.create_task(
+                    self._debounced_search(query)
+                )
             elif not query:
                 table = self.query_one("#search-data-table", DataTable)
                 table.clear()
@@ -1131,12 +1230,13 @@ class OpenAudioApp(
         elif event.input.id == "library-playlist-search":
             self._refresh_library_playlists(event.value.strip())
 
+
 def run_interactive_tui() -> None:
     app = OpenAudioApp()
     app.run()
 
-class OpenAudioTUI:
 
+class OpenAudioTUI:
     @classmethod
     def start(cls) -> None:
         run_interactive_tui()

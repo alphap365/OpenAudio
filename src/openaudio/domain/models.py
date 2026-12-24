@@ -119,6 +119,7 @@ class DownloadOptions:
     save_m3u: bool = False
     cancel_event: Event | None = field(default=None, repr=False, compare=False)
     pause_event: Event | None = field(default=None, repr=False, compare=False)
+    prefetch_candidates: bool = False
 
     @staticmethod
     def _normalized_bitrate(value: str, default: str) -> str:

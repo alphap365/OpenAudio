@@ -1,12 +1,13 @@
 from pathlib import Path
+
 from rich.console import Console
 from rich.prompt import Prompt
 
 from openaudio.core.config import get_download_options, load_config, save_config
 from openaudio.utils.system import get_default_music_dir
 
-class MobileUI:
 
+class MobileUI:
     def __init__(self):
         self.console = Console()
 
@@ -14,7 +15,9 @@ class MobileUI:
         self.console.print(f"\n[bold white]{title}[/bold white]")
 
     def print_track_start(self, index: int, total: int, title: str, artist: str):
-        self.console.print(f"[bold white][{index:02d}/{total:02d}][/bold white] [white]{artist} - {title}[/white]")
+        self.console.print(
+            f"[bold white][{index:02d}/{total:02d}][/bold white] [white]{artist} - {title}[/white]"
+        )
 
     def print_status(self, status: str, detail: str = ""):
         if detail:
@@ -29,10 +32,12 @@ class MobileUI:
         self.console.print(f"  [bold white][ FAIL ][/bold white] {message}")
 
     def print_summary(self, success: int, total: int, out_dir: Path):
-        self.console.print(f"\n[bold white]Done: {success}/{total} tracks saved to {out_dir}[/bold white]\n")
+        self.console.print(
+            f"\n[bold white]Done: {success}/{total} tracks saved to {out_dir}[/bold white]\n"
+        )
+
 
 class MobileTUI:
-
     def __init__(self):
         self.console = Console()
         self.ui = MobileUI()
@@ -54,7 +59,9 @@ class MobileTUI:
                 return
 
             if choice == "1":
-                query = Prompt.ask("\n[bold white]Enter URL or song name[/bold white]").strip()
+                query = Prompt.ask(
+                    "\n[bold white]Enter URL or song name[/bold white]"
+                ).strip()
                 if query:
                     options = get_download_options()
                     self.console.print("")
@@ -62,27 +69,39 @@ class MobileTUI:
                     Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
 
             elif choice == "2":
-                file_str = Prompt.ask("\n[bold white]Enter text file path[/bold white]").strip()
+                file_str = Prompt.ask(
+                    "\n[bold white]Enter text file path[/bold white]"
+                ).strip()
                 if file_str:
                     batch_file = Path(file_str).expanduser()
                     if not batch_file.is_file():
-                        self.console.print(f"[bold white][ ERROR ] File not found: {batch_file}[/bold white]")
+                        self.console.print(
+                            f"[bold white][ ERROR ] File not found: {batch_file}[/bold white]"
+                        )
                         Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
                         continue
 
-                    with open(batch_file, "r", encoding="utf-8-sig", errors="replace") as f:
+                    with batch_file.open(encoding="utf-8-sig", errors="replace") as f:
                         lines = (line.strip() for line in f)
-                        urls = [line for line in lines if line and not line.startswith("#")]
+                        urls = [
+                            line for line in lines if line and not line.startswith("#")
+                        ]
 
                     if not urls:
-                        self.console.print("[bold white][ ERROR ] No URLs found.[/bold white]")
+                        self.console.print(
+                            "[bold white][ ERROR ] No URLs found.[/bold white]"
+                        )
                         Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
                         continue
 
                     options = get_download_options()
-                    self.console.print(f"\n[bold white]{len(urls)} items to download.[/bold white]\n")
+                    self.console.print(
+                        f"\n[bold white]{len(urls)} items to download.[/bold white]\n"
+                    )
                     for idx, u in enumerate(urls, 1):
-                        self.console.print(f"\n[bold white]Item {idx}/{len(urls)}[/bold white]")
+                        self.console.print(
+                            f"\n[bold white]Item {idx}/{len(urls)}[/bold white]"
+                        )
                         execute_download(u, options, mobile=True)
                     Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
 
@@ -91,6 +110,7 @@ class MobileTUI:
 
             elif choice == "4":
                 from openaudio.ui.cli import run_diagnostics
+
                 self.console.clear()
                 run_diagnostics()
                 Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
@@ -125,32 +145,64 @@ class MobileTUI:
             is_mp3 = fmt == "mp3"
             self.console.print(f"1. Format: [bold white]{fmt.upper()}[/bold white]")
             if is_mp3:
-                self.console.print(f"2. Bitrate: [bold white]{cfg.get('bitrate', '320k')}[/bold white]")
-            self.console.print(f"3. Concurrent Downloads: [bold white]{cfg.get('concurrent_downloads', 3)} songs[/bold white]")
-            self.console.print(f"4. Output Directory: [bold white]{cfg.get('output_dir', str(get_default_music_dir()))}[/bold white]")
-            self.console.print(f"5. Lyrics: [bold white]{'ON' if cfg.get('fetch_lyrics', True) else 'OFF'}[/bold white]")
-            self.console.print(f"6. Synced .LRC: [bold white]{'ON' if cfg.get('save_lrc', False) else 'OFF'}[/bold white]")
+                self.console.print(
+                    f"2. Bitrate: [bold white]{cfg.get('bitrate', '320k')}[/bold white]"
+                )
+            self.console.print(
+                f"3. Concurrent Downloads: [bold white]{cfg.get('concurrent_downloads', 3)} songs[/bold white]"
+            )
+            self.console.print(
+                f"4. Output Directory: [bold white]{cfg.get('output_dir', str(get_default_music_dir()))}[/bold white]"
+            )
+            self.console.print(
+                f"5. Lyrics: [bold white]{'ON' if cfg.get('fetch_lyrics', True) else 'OFF'}[/bold white]"
+            )
+            self.console.print(
+                f"6. Synced .LRC: [bold white]{'ON' if cfg.get('save_lrc', False) else 'OFF'}[/bold white]"
+            )
             self.console.print("7. Back")
 
-            choices = ["1", "2", "3", "4", "5", "6", "7"] if is_mp3 else ["1", "3", "4", "5", "6", "7"]
-            c = Prompt.ask("\n[bold white]Select[/bold white]", choices=choices, default="7")
+            choices = (
+                ["1", "2", "3", "4", "5", "6", "7"]
+                if is_mp3
+                else ["1", "3", "4", "5", "6", "7"]
+            )
+            c = Prompt.ask(
+                "\n[bold white]Select[/bold white]", choices=choices, default="7"
+            )
             if c == "1":
-                cfg["format"] = Prompt.ask("Format", choices=["mp3", "flac", "opus", "wav", "m4a"], default=cfg.get("format", "mp3"))
+                cfg["format"] = Prompt.ask(
+                    "Format",
+                    choices=["mp3", "flac", "opus", "wav", "m4a"],
+                    default=cfg.get("format", "mp3"),
+                )
                 save_config(cfg)
             elif c == "2" and is_mp3:
-                cfg["bitrate"] = Prompt.ask("Bitrate", choices=["320k", "256k", "192k", "128k"], default=cfg.get("bitrate", "320k"))
+                cfg["bitrate"] = Prompt.ask(
+                    "Bitrate",
+                    choices=["320k", "256k", "192k", "128k"],
+                    default=cfg.get("bitrate", "320k"),
+                )
                 save_config(cfg)
             elif c == "3":
-                val = Prompt.ask("Concurrent Downloads (1-5)", choices=["1", "2", "3", "4", "5"], default=str(cfg.get("concurrent_downloads", 3)))
+                val = Prompt.ask(
+                    "Concurrent Downloads (1-5)",
+                    choices=["1", "2", "3", "4", "5"],
+                    default=str(cfg.get("concurrent_downloads", 3)),
+                )
                 cfg["concurrent_downloads"] = int(val)
                 save_config(cfg)
             elif c == "4":
-                new_dir = Prompt.ask("Path", default=str(cfg.get("output_dir", get_default_music_dir())))
+                new_dir = Prompt.ask(
+                    "Path", default=str(cfg.get("output_dir", get_default_music_dir()))
+                )
                 p = Path(new_dir).expanduser()
                 try:
                     p.mkdir(parents=True, exist_ok=True)
                 except OSError as e:
-                    self.console.print(f"[bold white][ ERROR ] Cannot use {p}: {e}[/bold white]")
+                    self.console.print(
+                        f"[bold white][ ERROR ] Cannot use {p}: {e}[/bold white]"
+                    )
                     Prompt.ask("\n[dim]Press Enter to continue...[/dim]")
                     continue
                 cfg["output_dir"] = str(p)

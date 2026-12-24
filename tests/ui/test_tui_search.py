@@ -1,17 +1,18 @@
 import asyncio
+import itertools
 import threading
 
-from openaudio.core.models import DownloadOptions, PlaylistInfo, TrackMetadata
-from openaudio.ui import tui
-from openaudio.ui.tui import OpenAudioApp
 from textual.widgets import (
     Button,
     DataTable,
     Input,
     Label,
 )
+from tui_test_helpers import _click, _wait_for, _wait_for_worker
 
-from tui_test_helpers import _wait_for, _wait_for_worker, _click
+from openaudio.core.models import DownloadOptions, PlaylistInfo, TrackMetadata
+from openaudio.ui import tui
+from openaudio.ui.tui import OpenAudioApp
 
 
 def test_search_table_does_not_overflow_with_long_results(monkeypatch):
@@ -57,9 +58,7 @@ def test_search_table_does_not_overflow_with_long_results(monkeypatch):
                 if width >= 56:
                     assert all(
                         left.region.right < right.region.x
-                        for left, right in zip(
-                            action_buttons, action_buttons[1:]
-                        )
+                        for left, right in itertools.pairwise(action_buttons)
                     )
                 if width == 80:
                     assert table.max_scroll_x == 0
@@ -176,9 +175,7 @@ def test_search_combines_local_and_online_results(monkeypatch, tmp_path):
         async with app.run_test(size=(80, 30)) as pilot:
             local_path = tmp_path / "night-drive.mp3"
             local_path.write_bytes(b"audio")
-            local_track = TrackMetadata(
-                title="Night Drive", artists=["Local Artist"]
-            )
+            local_track = TrackMetadata(title="Night Drive", artists=["Local Artist"])
             app._get_library().add_track(local_track, local_path)
 
             app.action_switch_tab("search")
@@ -243,9 +240,7 @@ def test_search_keeps_local_results_when_catalog_fails(monkeypatch, tmp_path):
             assert len(app.search_results_cache) == 1
             assert app.search_results_cache[0]["source"] == "LOCAL"
             status = app.query_one("#search-status", Label)
-            assert status.render().plain == (
-                "1 LOCAL RESULTS · CATALOG UNAVAILABLE"
-            )
+            assert status.render().plain == ("1 LOCAL RESULTS · CATALOG UNAVAILABLE")
             assert status.tooltip == "catalog unavailable"
 
     asyncio.run(verify_local_results_survive())
@@ -283,7 +278,10 @@ def test_search_results_can_be_streamed_directly(monkeypatch):
             action_row = app.query_one(".search-actions")
             download_button = app.query_one("#btn-download-search-selected", Button)
             clear_button = app.query_one("#btn-clear-search", Button)
-            assert all(button.region.width <= 15 for button in (download_button, stream_button, clear_button))
+            assert all(
+                button.region.width <= 15
+                for button in (download_button, stream_button, clear_button)
+            )
             group_center = (download_button.region.x + clear_button.region.right) / 2
             row_center = action_row.region.x + action_row.region.width / 2
             assert abs(group_center - row_center) <= 1
@@ -321,9 +319,11 @@ def test_search_input_debounce_only_runs_latest_query(monkeypatch):
 
             await _wait_for(
                 pilot,
-                lambda: calls == ["Night"]
-                and app.query_one("#search-status", Label).render().plain
-                == "NO RESULTS FOUND",
+                lambda: (
+                    calls == ["Night"]
+                    and app.query_one("#search-status", Label).render().plain
+                    == "NO RESULTS FOUND"
+                ),
             )
             assert calls == ["Night"]
             assert app.search_results_cache == []
@@ -359,15 +359,15 @@ def test_newer_search_result_is_not_overwritten_by_slower_search(monkeypatch):
 
             new_worker = app.execute_live_search("new")
             await _wait_for_worker(pilot, new_worker)
-            assert [
-                result["title"] for result in app.search_results_cache
-            ] == ["New Result"]
+            assert [result["title"] for result in app.search_results_cache] == [
+                "New Result"
+            ]
 
             release_old.set()
             await _wait_for_worker(pilot, old_worker)
-            assert [
-                result["title"] for result in app.search_results_cache
-            ] == ["New Result"]
+            assert [result["title"] for result in app.search_results_cache] == [
+                "New Result"
+            ]
             assert app.query_one("#search-status", Label).render().plain == (
                 "1 RESULTS"
             )

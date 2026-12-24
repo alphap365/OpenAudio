@@ -19,7 +19,15 @@ def test_parse_args_reads_search_format_and_bitrate(monkeypatch):
     monkeypatch.setattr(
         sys,
         "argv",
-        ["openaudio", "--search", "Artist Song", "--format", "flac", "--quality", "192k"],
+        [
+            "openaudio",
+            "--search",
+            "Artist Song",
+            "--format",
+            "flac",
+            "--quality",
+            "192k",
+        ],
     )
 
     args = parse_args()
@@ -115,12 +123,16 @@ def test_parse_args_rejects_removed_beta_flag(monkeypatch):
 
 
 @pytest.mark.parametrize("command", ["setup", "update", "uninstall"])
-def test_launcher_commands_are_not_treated_as_song_queries(monkeypatch, capsys, command):
+def test_launcher_commands_are_not_treated_as_song_queries(
+    monkeypatch, capsys, command
+):
     monkeypatch.setattr(sys, "argv", ["openaudio", command])
     monkeypatch.setattr(
         main_module,
         "execute_download",
-        lambda *args, **kwargs: pytest.fail("reserved command reached download pipeline"),
+        lambda *args, **kwargs: pytest.fail(
+            "reserved command reached download pipeline"
+        ),
     )
 
     with pytest.raises(SystemExit) as exc:

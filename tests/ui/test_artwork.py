@@ -81,9 +81,7 @@ def test_fetch_cover_bytes_rejects_non_http_urls(monkeypatch):
 
 
 def test_fetch_cover_bytes_rejects_empty_and_oversized(monkeypatch):
-    monkeypatch.setattr(
-        artwork.requests, "get", lambda *a, **kw: _FakeResponse(b"")
-    )
+    monkeypatch.setattr(artwork.requests, "get", lambda *a, **kw: _FakeResponse(b""))
     with pytest.raises(artwork.CoverArtError):
         artwork.fetch_cover_bytes("https://example.com/empty.jpg")
 

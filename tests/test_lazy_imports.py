@@ -1,7 +1,7 @@
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,7 +47,7 @@ def test_package_root_import_is_lazy_and_keeps_exports():
         )
     )
     lines = result.stdout.splitlines()
-    assert lines[0] == "1.1.8"
+    assert lines[0] == "1.1.9"
     assert lines[1:5] == ["False", "False", "False", "False"]
     assert lines[5:] == ["True", "True", "True", "True"]
 
@@ -84,7 +84,7 @@ def test_cli_version_exits_before_importing_ui_dependencies():
         )
     )
     lines = result.stdout.splitlines()
-    assert lines[0] == "OpenAudio 1.1.8"
+    assert lines[0] == "OpenAudio 1.1.9"
     assert lines[-3:] == ["False", "False", "False"]
 
 
@@ -98,4 +98,4 @@ def test_cli_version_subprocess_output():
         env=env,
         cwd=REPO_ROOT,
     )
-    assert result.stdout.strip() == "OpenAudio 1.1.8"
+    assert result.stdout.strip() == "OpenAudio 1.1.9"

@@ -18,9 +18,7 @@ async def _wait_for_worker(pilot, worker, *, timeout=5.0):
 
 async def _click(pilot, target, **kwargs):
     """Click a widget once it is laid out, unobscured, and ready for input."""
-    widget = (
-        pilot.app.screen.query_one(target) if isinstance(target, str) else target
-    )
+    widget = pilot.app.screen.query_one(target) if isinstance(target, str) else target
 
     def clickable():
         if (

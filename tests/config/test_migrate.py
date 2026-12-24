@@ -86,9 +86,7 @@ def test_migrate_116_fixture_json_to_toml_with_backups(tmp_path, monkeypatch):
     assert (tmp_path / "legacy" / "config.toml.bak").is_file()
 
 
-def test_migrate_json_to_toml_uses_legacy_xdg_paths_by_default(
-    tmp_path, monkeypatch
-):
+def test_migrate_json_to_toml_uses_legacy_xdg_paths_by_default(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     config_dir = tmp_path / "openaudio"
     config_dir.mkdir()

@@ -197,9 +197,7 @@ def test_enrich_reuses_catalog_caches_for_repeated_queries(monkeypatch):
                 "album": {
                     "name": "Mezzanine",
                     "release_date": "1998-04-27",
-                    "images": [
-                        {"url": "cover.jpg", "width": 640, "height": 640}
-                    ],
+                    "images": [{"url": "cover.jpg", "width": 640, "height": 640}],
                 },
                 "external_ids": {"isrc": "GBAAA9800456"},
             }

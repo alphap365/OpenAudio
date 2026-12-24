@@ -113,11 +113,9 @@ class MemoryCache:
         self,
         key: str,
         value: Any,
-        ttl: float | None | _UnsetTtl = _UNSET_TTL,
+        ttl: float | _UnsetTtl | None = _UNSET_TTL,
     ) -> None:
-        effective_ttl = (
-            self.default_ttl if isinstance(ttl, _UnsetTtl) else ttl
-        )
+        effective_ttl = self.default_ttl if isinstance(ttl, _UnsetTtl) else ttl
         expires_at = (
             None
             if effective_ttl is None
@@ -173,9 +171,7 @@ class DiskCache:
         default_ttl: float | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self.root = (
-            Path(root).expanduser() if root is not None else cache_dir()
-        )
+        self.root = Path(root).expanduser() if root is not None else cache_dir()
         self.root.mkdir(parents=True, exist_ok=True)
         self.db_path = self.root / filename
         self.default_ttl = default_ttl
@@ -218,17 +214,13 @@ class DiskCache:
                 return False, None
             value_text, expires_at = row
             if expires_at is not None and expires_at <= self._clock():
-                connection.execute(
-                    "DELETE FROM cache_entries WHERE key = ?", (key,)
-                )
+                connection.execute("DELETE FROM cache_entries WHERE key = ?", (key,))
                 connection.commit()
                 return False, None
             try:
                 value = json.loads(value_text)
             except (TypeError, ValueError):
-                connection.execute(
-                    "DELETE FROM cache_entries WHERE key = ?", (key,)
-                )
+                connection.execute("DELETE FROM cache_entries WHERE key = ?", (key,))
                 connection.commit()
                 return False, None
             return True, value
@@ -241,12 +233,10 @@ class DiskCache:
         self,
         key: str,
         value: Any,
-        ttl: float | None | _UnsetTtl = _UNSET_TTL,
+        ttl: float | _UnsetTtl | None = _UNSET_TTL,
     ) -> None:
         serialized = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-        effective_ttl = (
-            self.default_ttl if isinstance(ttl, _UnsetTtl) else ttl
-        )
+        effective_ttl = self.default_ttl if isinstance(ttl, _UnsetTtl) else ttl
         created_at = self._clock()
         expires_at = (
             None
@@ -278,11 +268,7 @@ class DiskCache:
             return cursor.rowcount > 0
 
     def invalidate(self, prefix: str) -> int:
-        escaped = (
-            prefix.replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
-        )
+        escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         with self._lock:
             connection = self._require_connection()
             cursor = connection.execute(
@@ -337,10 +323,10 @@ class DiskCache:
         try:
             with os.fdopen(handle, "wb") as stream:
                 stream.write(raw)
-            os.replace(temp_name, target)
+            Path(temp_name).replace(target)
         except BaseException:
             with contextlib.suppress(OSError):
-                os.unlink(temp_name)
+                Path(temp_name).unlink()
             raise
         return digest
 
@@ -389,13 +375,9 @@ class TieredCache:
     ) -> None:
         self.default_ttl = default_ttl
         self.memory = (
-            memory
-            if memory is not None
-            else MemoryCache(default_ttl=default_ttl)
+            memory if memory is not None else MemoryCache(default_ttl=default_ttl)
         )
-        self.disk = (
-            disk if disk is not None else DiskCache(default_ttl=default_ttl)
-        )
+        self.disk = disk if disk is not None else DiskCache(default_ttl=default_ttl)
         self._inflight: dict[tuple[int, str], asyncio.Future[Any]] = {}
 
     def lookup(self, key: str) -> tuple[bool, Any]:
@@ -416,7 +398,7 @@ class TieredCache:
         self,
         key: str,
         value: Any,
-        ttl: float | None | _UnsetTtl = _UNSET_TTL,
+        ttl: float | _UnsetTtl | None = _UNSET_TTL,
     ) -> None:
         self.memory.set(key, value, ttl=ttl)
         self.disk.set(key, value, ttl=ttl)
@@ -462,7 +444,7 @@ class TieredCache:
         key: str,
         loader: Callable[[], Any | Awaitable[Any]],
         *,
-        ttl: float | None | _UnsetTtl = _UNSET_TTL,
+        ttl: float | _UnsetTtl | None = _UNSET_TTL,
     ) -> Any:
         """Return cached value or coalesce concurrent calls to *loader*."""
 
@@ -476,9 +458,7 @@ class TieredCache:
             return await asyncio.shield(existing)
         future: asyncio.Future[Any] = loop.create_future()
         future.add_done_callback(
-            lambda done: None
-            if done.cancelled()
-            else done.exception()
+            lambda done: None if done.cancelled() else done.exception()
         )
         self._inflight[inflight_key] = future
         try:

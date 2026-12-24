@@ -221,9 +221,7 @@ def loads_toml(text: str) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ConfigurationError("TOML configuration must be a table of settings")
     version = data.pop(CONFIG_VERSION_KEY, None)
-    if version is not None and (
-        isinstance(version, bool) or version != CONFIG_VERSION
-    ):
+    if version is not None and (isinstance(version, bool) or version != CONFIG_VERSION):
         raise ConfigurationError(
             f"Unsupported configuration schema version {version!r} "
             f"(supported: {CONFIG_VERSION})"

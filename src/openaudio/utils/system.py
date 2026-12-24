@@ -5,8 +5,10 @@ import socket
 import urllib.request
 from pathlib import Path
 
+
 def is_termux() -> bool:
-    return "TERMUX_VERSION" in os.environ or os.path.exists("/data/data/com.termux")
+    return "TERMUX_VERSION" in os.environ or Path("/data/data/com.termux").exists()
+
 
 def get_platform_name() -> str:
     if is_termux():
@@ -20,11 +22,14 @@ def get_platform_name() -> str:
         return "Linux"
     return platform.system()
 
+
 def is_ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None
 
+
 def get_ffmpeg_path() -> str | None:
     return shutil.which("ffmpeg")
+
 
 def get_ffmpeg_install_instructions() -> str:
     if is_termux():
@@ -38,16 +43,16 @@ def get_ffmpeg_install_instructions() -> str:
         return "sudo apt install ffmpeg   (Ubuntu/Debian) or sudo dnf install ffmpeg (Fedora) or sudo pacman -S ffmpeg (Arch)"
     return "Please install ffmpeg from https://ffmpeg.org"
 
+
 def get_default_music_dir() -> Path:
     if is_termux():
-
         shared_music = Path("/sdcard/Music")
         if shared_music.exists() and os.access(shared_music, os.W_OK):
             return shared_music
-        termux_storage = Path(os.path.expanduser("~/storage/shared/Music"))
+        termux_storage = Path("~/storage/shared/Music").expanduser()
         if termux_storage.exists() and os.access(termux_storage, os.W_OK):
             return termux_storage
-        return Path(os.path.expanduser("~/Music"))
+        return Path("~/Music").expanduser()
 
     sys_name = platform.system().lower()
     if sys_name == "windows":
@@ -60,14 +65,16 @@ def get_default_music_dir() -> Path:
         return home_music
     return Path.cwd() / "Music"
 
-def check_internet_connection(host: str = "1.1.1.1", port: int = 53, timeout: float = 3.0) -> bool:
+
+def check_internet_connection(
+    host: str = "1.1.1.1", port: int = 53, timeout: float = 3.0
+) -> bool:
     try:
         # create_connection() applies the timeout to this socket only, unlike
         # socket.setdefaulttimeout() which changes behavior for the whole process.
         with socket.create_connection((host, port), timeout=timeout):
             return True
     except Exception:
-
         try:
             request = urllib.request.Request(
                 "https://www.google.com",
@@ -77,6 +84,7 @@ def check_internet_connection(host: str = "1.1.1.1", port: int = 53, timeout: fl
                 return True
         except Exception:
             return False
+
 
 def is_narrow_screen(threshold: int = 70) -> bool:
     try:

@@ -45,9 +45,7 @@ def test_cancellation_token_cancel_pause_resume_and_reset():
 def test_cancellation_token_wraps_legacy_events_and_waits():
     cancel = Event()
     pause = Event()
-    token = CancellationToken.from_events(
-        cancel_event=cancel, pause_event=pause
-    )
+    token = CancellationToken.from_events(cancel_event=cancel, pause_event=pause)
 
     assert token.cancel_event is cancel
     assert token.pause_event is pause

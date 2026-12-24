@@ -56,7 +56,7 @@ This page maps the source package to its primary responsibilities. Paths are rel
 </tr>
 <tr>
 <td align="center"><code>config/migrate.py</code></td>
-<td align="center">Atomic backed-up config writes and opt-in JSON-to-TOML migration</td>
+<td align="center">Atomic backed-up config writes plus opt-in JSON-to-TOML, platform config-path, and library-location migrations with dry-run reports</td>
 </tr>
 <tr>
 <td align="center"><code>app/cancellation.py</code></td>
@@ -91,24 +91,72 @@ This page maps the source package to its primary responsibilities. Paths are rel
 <td align="center">Silent compatibility shim re-exporting <code>domain/models.py</code></td>
 </tr>
 <tr>
-<td align="center"><code>core/pipeline.py</code></td>
-<td align="center">Resolve inputs, dispatch catalog searches, enrich metadata, and process tracks end to end</td>
+<td align="center"><code>providers/cache.py</code></td>
+<td align="center">Shared tiered provider cache helpers, cache keys, dataclass serialization, artwork cache, and async worker bridge</td>
 </tr>
 <tr>
-<td align="center"><code>core/spotify.py</code></td>
-<td align="center">Spotify URL parsing, credential-free catalog search, and playlist, album, artist, and track metadata extraction</td>
+<td align="center"><code>providers/builtin.py</code></td>
+<td align="center">Lazy built-in catalog and audio-source registration helpers</td>
 </tr>
 <tr>
-<td align="center"><code>core/ytmusic.py</code></td>
-<td align="center">YTMusic search, canonical recording resolution, and song/source lookup</td>
+<td align="center"><code>providers/spotify.py</code></td>
+<td align="center">Spotify URL parsing, credential-free catalog search, cached/async track and playlist metadata extraction, and bounded parallel detail lookups</td>
 </tr>
 <tr>
-<td align="center"><code>core/youtube.py</code></td>
-<td align="center">YouTube URL parsing and video or playlist metadata extraction</td>
+<td align="center"><code>providers/ytmusic.py</code></td>
+<td align="center">YTMusic search, cached async lookup, canonical recording resolution, and song/source lookup</td>
 </tr>
 <tr>
-<td align="center"><code>core/sources.py</code></td>
-<td align="center">SoundCloud and Bandcamp metadata resolution through yt-dlp</td>
+<td align="center"><code>providers/youtube.py</code></td>
+<td align="center">YouTube URL parsing, cached async metadata extraction, search, and candidate discovery</td>
+</tr>
+<tr>
+<td align="center"><code>providers/sources.py</code></td>
+<td align="center">SoundCloud and Bandcamp metadata resolution and candidate discovery through yt-dlp</td>
+</tr>
+<tr>
+<td align="center"><code>download/pipeline.py</code></td>
+<td align="center">Resolve inputs, dispatch catalog searches, enrich metadata, and process tracks end to end with optional candidate prefetch</td>
+</tr>
+<tr>
+<td align="center"><code>download/prefetch.py</code></td>
+<td align="center">Bounded queue/worker prefetching of upcoming audio candidate URLs with cancellation and pause support</td>
+</tr>
+<tr>
+<td align="center"><code>download/downloader.py</code></td>
+<td align="center">Download and convert audio with yt-dlp, including retries and fallback candidates</td>
+</tr>
+<tr>
+<td align="center"><code>download/archive.py</code></td>
+<td align="center">Canonical text download archive plus opt-in SQLite archive and legacy import/backup helper</td>
+</tr>
+<tr>
+<td align="center"><code>download/m3u.py</code></td>
+<td align="center">Write extended <code>.m3u8</code> playlists for multi-track downloads</td>
+</tr>
+<tr>
+<td align="center"><code>download/lyrics.py</code></td>
+<td align="center">Fetch cached lyrics and write synced <code>.lrc</code> files</td>
+</tr>
+<tr>
+<td align="center"><code>download/tagger.py</code></td>
+<td align="center">Write audio metadata, artwork, and lyrics for supported formats</td>
+</tr>
+<tr>
+<td align="center"><code>download/sequencer.py</code></td>
+<td align="center">Build output folders and filenames from naming templates</td>
+</tr>
+<tr>
+<td align="center"><code>library/schema.py</code>, <code>scanner.py</code></td>
+<td align="center">Library schema v1/v2 DDL, FTS5 helpers, scan metadata extraction, and incremental file signatures</td>
+</tr>
+<tr>
+<td align="center"><code>library/repository.py</code></td>
+<td align="center">SQLite library indexing, favorites, playlists, artist aggregations, FTS5-aware search, and metadata repair</td>
+</tr>
+<tr>
+<td align="center"><code>library/migrations.py</code></td>
+<td align="center">Opt-in backed-up transactional v1-to-v2 migration with dry-run, restore, and rollback helpers</td>
 </tr>
 <tr>
 <td align="center"><code>core/matcher.py</code></td>
@@ -119,44 +167,28 @@ This page maps the source package to its primary responsibilities. Paths are rel
 <td align="center">Fill missing album, year, cover, artist, and duration metadata from Spotify without overwriting values</td>
 </tr>
 <tr>
-<td align="center"><code>core/downloader.py</code></td>
-<td align="center">Download and convert audio with yt-dlp, including retries and fallback candidates</td>
-</tr>
-<tr>
-<td align="center"><code>core/archive.py</code></td>
-<td align="center">Persistent text archive of downloaded tracks used to skip repeats</td>
-</tr>
-<tr>
-<td align="center"><code>core/library.py</code></td>
-<td align="center">SQLite library indexing, favorites, playlists, and artist aggregations</td>
-</tr>
-<tr>
-<td align="center"><code>core/m3u.py</code></td>
-<td align="center">Write extended <code>.m3u8</code> playlists for multi-track downloads</td>
-</tr>
-<tr>
 <td align="center"><code>core/ytdlp_utils.py</code></td>
 <td align="center">Shared yt-dlp option helpers such as cookie-file handling</td>
 </tr>
 <tr>
 <td align="center"><code>core/streaming.py</code></td>
-<td align="center">Resolve playable audio URLs and manage python-vlc/LibVLC playback sessions</td>
-</tr>
-<tr>
-<td align="center"><code>core/lyrics.py</code></td>
-<td align="center">Fetch lyrics and write synced <code>.lrc</code> files</td>
+<td align="center">Resolve cached playable audio URLs and manage python-vlc/LibVLC playback sessions</td>
 </tr>
 <tr>
 <td align="center"><code>core/romanize.py</code></td>
 <td align="center">Convert non-Latin lyrics to readable Latin script</td>
 </tr>
 <tr>
-<td align="center"><code>core/tagger.py</code></td>
-<td align="center">Write audio metadata, artwork, and lyrics for supported formats</td>
+<td align="center"><code>core/archive.py</code>, <code>core/downloader.py</code>, <code>core/lyrics.py</code>, <code>core/m3u.py</code>, <code>core/pipeline.py</code>, <code>core/sequencer.py</code>, <code>core/tagger.py</code></td>
+<td align="center">Silent 1.x compatibility shims aliasing the corresponding <code>download/</code> modules</td>
 </tr>
 <tr>
-<td align="center"><code>core/sequencer.py</code></td>
-<td align="center">Build output folders and filenames from naming templates</td>
+<td align="center"><code>core/library.py</code></td>
+<td align="center">Silent 1.x compatibility shim aliasing <code>library/repository.py</code></td>
+</tr>
+<tr>
+<td align="center"><code>core/sources.py</code>, <code>core/spotify.py</code>, <code>core/youtube.py</code>, <code>core/ytmusic.py</code></td>
+<td align="center">Silent 1.x compatibility shims aliasing the corresponding <code>providers/</code> modules</td>
 </tr>
 <tr>
 <td align="center"><code>ui/cli.py</code></td>

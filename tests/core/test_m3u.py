@@ -100,6 +100,5 @@ def test_write_playlist_m3u8_returns_none_without_existing_files(tmp_path):
     )
 
     assert (
-        write_playlist_m3u8(playlist, {1: tmp_path / "missing.mp3"}, tmp_path)
-        is None
+        write_playlist_m3u8(playlist, {1: tmp_path / "missing.mp3"}, tmp_path) is None
     )

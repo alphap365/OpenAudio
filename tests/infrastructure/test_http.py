@@ -22,10 +22,13 @@ def test_parse_retry_after_accepts_seconds_and_http_dates():
     assert parse_retry_after("-5") == 0.0
     assert parse_retry_after("1.5") == 1.5
     assert parse_retry_after("not-a-date") is None
-    assert parse_retry_after(
-        "Wed, 21 Oct 2015 07:28:00 GMT",
-        now=1445412470.0,
-    ) == 10.0
+    assert (
+        parse_retry_after(
+            "Wed, 21 Oct 2015 07:28:00 GMT",
+            now=1445412470.0,
+        )
+        == 10.0
+    )
 
 
 def test_parse_netscape_cookies_skips_comments_expired_and_invalid_rows():
@@ -141,9 +144,7 @@ def test_http_client_does_not_retry_non_idempotent_requests_by_default():
             assert response.status_code == 503
             assert calls == 1
 
-            retried = await client.post(
-                "https://api.example.com/data", retries=1
-            )
+            retried = await client.post("https://api.example.com/data", retries=1)
             assert retried.status_code == 200
             assert calls == 3
 
@@ -211,9 +212,7 @@ def test_http_client_bounds_concurrency_per_host_not_globally():
             max_concurrency_per_host=2,
         ) as client:
             tasks = [
-                asyncio.create_task(
-                    client.get(f"https://{host}.example.com/data")
-                )
+                asyncio.create_task(client.get(f"https://{host}.example.com/data"))
                 for host in ("one", "two")
                 for _ in range(2)
             ]
@@ -359,9 +358,7 @@ def test_http_client_cancellation_token_aborts_request_and_retry_wait():
             retry_backoff=1.0,
         ) as client:
             with pytest.raises(OperationCancelled):
-                await client.get(
-                    "https://api.example.com/stop", token=retry_token
-                )
+                await client.get("https://api.example.com/stop", token=retry_token)
         assert calls == 1
 
     asyncio.run(scenario())

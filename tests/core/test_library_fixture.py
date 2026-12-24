@@ -28,7 +28,9 @@ def test_116_library_fixture_opens_and_round_trips_without_migration(tmp_path):
     }
     local = tracks["Local Song"]
     assert local.favorite is True
-    assert local.path == root / "Fixture Artist" / "Fixture Album" / "01 - Local Song.flac"
+    assert (
+        local.path == root / "Fixture Artist" / "Fixture Album" / "01 - Local Song.flac"
+    )
     assert tracks["Online Song"].metadata.source_url == (
         "https://open.spotify.com/track/fixture-online"
     )
@@ -36,7 +38,9 @@ def test_116_library_fixture_opens_and_round_trips_without_migration(tmp_path):
     assert [(playlist.name, playlist.track_count) for playlist in playlists] == [
         ("Fixture Playlist", 2)
     ]
-    assert [item.metadata.title for item in library.playlist_tracks(playlists[0].id)] == [
+    assert [
+        item.metadata.title for item in library.playlist_tracks(playlists[0].id)
+    ] == [
         "Playlist One",
         "Playlist Two",
     ]

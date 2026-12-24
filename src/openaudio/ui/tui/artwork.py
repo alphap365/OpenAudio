@@ -13,12 +13,11 @@ import base64
 import binascii
 from io import BytesIO
 from pathlib import Path
-from typing import Tuple
 
+import requests
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from mutagen.flac import Picture
-import requests
 from PIL import Image, ImageDraw, ImageOps
 
 MAX_COVER_BYTES = 12 * 1024 * 1024
@@ -27,8 +26,8 @@ USER_AGENT = "OpenAudio (+https://github.com/alphap365/OpenAudio)"
 # Displayed covers are at most a few hundred terminal cells across, so cap
 # the decoded size to keep memory and protocol encoding cheap without
 # visibly losing sharpness on graphics terminals.
-MAX_COVER_SIZE: Tuple[int, int] = (600, 600)
-PLACEHOLDER_SIZE: Tuple[int, int] = (300, 300)
+MAX_COVER_SIZE: tuple[int, int] = (600, 600)
+PLACEHOLDER_SIZE: tuple[int, int] = (300, 300)
 
 _RESAMPLE = Image.Resampling.LANCZOS
 
@@ -89,8 +88,15 @@ def extract_embedded_cover(path: Path) -> bytes | None:
                     encoded_bytes = (
                         encoded.encode("ascii") if isinstance(encoded, str) else encoded
                     )
-                    pictures.append(Picture(base64.b64decode(encoded_bytes, validate=True)))
-                except (binascii.Error, MutagenError, UnicodeEncodeError, ValueError) as exc:
+                    pictures.append(
+                        Picture(base64.b64decode(encoded_bytes, validate=True))
+                    )
+                except (
+                    binascii.Error,
+                    MutagenError,
+                    UnicodeEncodeError,
+                    ValueError,
+                ) as exc:
                     raise CoverArtError(
                         f"Could not decode embedded cover art: {exc}"
                     ) from exc
@@ -109,7 +115,9 @@ def extract_embedded_cover(path: Path) -> bytes | None:
     return None
 
 
-def decode_cover(data: bytes, max_size: Tuple[int, int] = MAX_COVER_SIZE) -> Image.Image:
+def decode_cover(
+    data: bytes, max_size: tuple[int, int] = MAX_COVER_SIZE
+) -> Image.Image:
     """Decode cover bytes to an RGB PIL image downscaled to ``max_size``."""
 
     try:
@@ -126,7 +134,7 @@ def decode_cover(data: bytes, max_size: Tuple[int, int] = MAX_COVER_SIZE) -> Ima
     return image
 
 
-def placeholder_cover(size: Tuple[int, int] = PLACEHOLDER_SIZE) -> Image.Image:
+def placeholder_cover(size: tuple[int, int] = PLACEHOLDER_SIZE) -> Image.Image:
     """A quiet gradient placeholder used while art loads or is unavailable."""
 
     width, height = size

@@ -5,9 +5,7 @@ from openaudio.core.sources import ExternalSourceResolver
 
 def test_recognizes_supported_source_hosts_only():
     assert (
-        ExternalSourceResolver.provider_for_url(
-            "https://soundcloud.com/artist/track"
-        )
+        ExternalSourceResolver.provider_for_url("https://soundcloud.com/artist/track")
         == "soundcloud"
     )
     assert (

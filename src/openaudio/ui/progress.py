@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Optional
+
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
@@ -10,28 +10,39 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
-from openaudio.core.models import PlaylistInfo
+from openaudio.domain.models import PlaylistInfo
 
 console = Console()
 
-class DownloadUI:
 
+class DownloadUI:
     def __init__(self, is_mobile: bool = False):
         self.is_mobile = is_mobile
         self.console = Console()
-        self.progress: Optional[Progress] = None
-        self.overall_task_id: Optional[TaskID] = None
-        self.current_task_id: Optional[TaskID] = None
+        self.progress: Progress | None = None
+        self.overall_task_id: TaskID | None = None
+        self.current_task_id: TaskID | None = None
 
     def display_banner(self):
         banner_text = Text()
-        banner_text.append("+===========================================+\n", style="bold white")
-        banner_text.append("|            O P E N A U D I O              |\n", style="bold black on white")
-        banner_text.append("|   High-Fidelity Music Downloader v1.0.0   |\n", style="bold white")
-        banner_text.append("+===========================================+", style="bold white")
+        banner_text.append(
+            "+===========================================+\n", style="bold white"
+        )
+        banner_text.append(
+            "|            O P E N A U D I O              |\n",
+            style="bold black on white",
+        )
+        banner_text.append(
+            "|   High-Fidelity Music Downloader v1.0.0   |\n", style="bold white"
+        )
+        banner_text.append(
+            "+===========================================+", style="bold white"
+        )
         self.console.print(banner_text)
 
-    def display_playlist_header(self, playlist: PlaylistInfo, output_dir: Path, audio_fmt: str, bitrate: str):
+    def display_playlist_header(
+        self, playlist: PlaylistInfo, output_dir: Path, audio_fmt: str, bitrate: str
+    ):
         table = Table(show_header=False, box=box.HEAVY, padding=(0, 1))
         table.add_column("Key", style="bold white")
         table.add_column("Value", style="white")
@@ -51,7 +62,7 @@ class DownloadUI:
         )
         self.console.print(panel)
 
-    def display_error_popup(self, title: str, message: str, hint: Optional[str] = None):
+    def display_error_popup(self, title: str, message: str, hint: str | None = None):
         err_text = Text()
         err_text.append(f"[ERR] {message}\n", style="bold white")
         if hint:
@@ -66,10 +77,14 @@ class DownloadUI:
         )
         self.console.print(panel)
 
-    def display_completion_summary(self, successful: int, failed: int, total: int, out_dir: Path):
+    def display_completion_summary(
+        self, successful: int, failed: int, total: int, out_dir: Path
+    ):
         text = Text()
         text.append("[ BATCH COMPLETED ]\n\n", style="bold white")
-        text.append(f"• SUCCESSFULLY DOWNLOADED: {successful} / {total}\n", style="bold white")
+        text.append(
+            f"• SUCCESSFULLY DOWNLOADED: {successful} / {total}\n", style="bold white"
+        )
         if failed > 0:
             text.append(f"• FAILED TRACKS: {failed}\n", style="dim")
         text.append(f"• SAVED TO: {out_dir}\n", style="white underline")

@@ -1,9 +1,5 @@
 import asyncio
 
-from openaudio.core.library import ScanFailure, ScanResult
-from openaudio.core.models import DownloadOptions, TrackMetadata
-from openaudio.ui import tui
-from openaudio.ui.tui import OpenAudioApp
 from textual.widgets import (
     Button,
     DataTable,
@@ -11,13 +7,15 @@ from textual.widgets import (
     Label,
     Static,
 )
+from tui_test_helpers import _click, _wait_for_worker
 
-from tui_test_helpers import _wait_for_worker, _click
+from openaudio.core.library import ScanFailure, ScanResult
+from openaudio.core.models import DownloadOptions, TrackMetadata
+from openaudio.ui import tui
+from openaudio.ui.tui import OpenAudioApp
 
 
-def test_library_tab_filters_favorites_and_plays_local_tracks(
-    monkeypatch, tmp_path
-):
+def test_library_tab_filters_favorites_and_plays_local_tracks(monkeypatch, tmp_path):
     monkeypatch.setattr(tui.app, "load_config", lambda: {})
     monkeypatch.setattr(
         tui.app,
@@ -113,9 +111,7 @@ def test_library_status_explains_empty_and_filtered_results(monkeypatch, tmp_pat
     asyncio.run(verify_statuses())
 
 
-def test_library_playlist_search_create_dialog_and_shift_delete(
-    monkeypatch, tmp_path
-):
+def test_library_playlist_search_create_dialog_and_shift_delete(monkeypatch, tmp_path):
     monkeypatch.setattr(tui.app, "load_config", lambda: {})
     monkeypatch.setattr(
         tui.app,
@@ -147,12 +143,10 @@ def test_library_playlist_search_create_dialog_and_shift_delete(
                 == "Name of the Playlist"
             )
             assert (
-                app.screen.query_one("#dialog-action-1", Button).label.plain
-                == "CANCEL"
+                app.screen.query_one("#dialog-action-1", Button).label.plain == "CANCEL"
             )
             assert (
-                app.screen.query_one("#dialog-action-0", Button).label.plain
-                == "CREATE"
+                app.screen.query_one("#dialog-action-0", Button).label.plain == "CREATE"
             )
             await _click(pilot, "#dialog-action-1")
             await pilot.pause()
@@ -192,18 +186,20 @@ def test_library_playlist_search_create_dialog_and_shift_delete(
                 "Focus Mix"
             ]
             assert table.row_count == 2
-            assert "DELETED PLAYLIST: ROAD TRIP" in app.query_one(
-                "#library-status", Label
-            ).render().plain
+            assert (
+                "DELETED PLAYLIST: ROAD TRIP"
+                in app.query_one("#library-status", Label).render().plain
+            )
 
             table.move_cursor(row=0)
             await pilot.pause()
             await pilot.press("shift+delete")
             await pilot.pause()
             assert len(app._get_library().list_playlists()) == 1
-            assert "CANNOT BE DELETED" in app.query_one(
-                "#library-status", Label
-            ).render().plain
+            assert (
+                "CANNOT BE DELETED"
+                in app.query_one("#library-status", Label).render().plain
+            )
 
     asyncio.run(verify_playlist_controls())
 
@@ -280,9 +276,9 @@ def test_library_playlists_and_artists_ui(monkeypatch, tmp_path):
             songs_table.move_cursor(row=song_two_index)
             app.add_selected_to_playlist()
             playlist = library.list_playlists()[0]
-            assert [item.metadata.title for item in library.playlist_tracks(playlist.id)] == [
-                "Song Two"
-            ]
+            assert [
+                item.metadata.title for item in library.playlist_tracks(playlist.id)
+            ] == ["Song Two"]
 
             await _click(pilot, "#lib-tab-playlists")
             await pilot.pause()
@@ -313,13 +309,15 @@ def test_library_playlists_and_artists_ui(monkeypatch, tmp_path):
             app.rename_selected_playlist()
             await pilot.pause()
             assert len(app.screen_stack) == 1
-            assert "CANNOT BE RENAMED" in app.query_one(
-                "#library-status", Label
-            ).render().plain
+            assert (
+                "CANNOT BE RENAMED"
+                in app.query_one("#library-status", Label).render().plain
+            )
             app.delete_selected_playlist()
-            assert "CANNOT BE DELETED" in app.query_one(
-                "#library-status", Label
-            ).render().plain
+            assert (
+                "CANNOT BE DELETED"
+                in app.query_one("#library-status", Label).render().plain
+            )
             app._handle_playlist_row_selected(0)
             await pilot.pause()
             app._handle_playlist_row_highlighted(1)
@@ -331,9 +329,10 @@ def test_library_playlists_and_artists_ui(monkeypatch, tmp_path):
             app._handle_playlist_row_highlighted(0)
             app.queue_selected_playlist()
             assert len(app.playback_queue.entries) == 0
-            assert "PLAYLIST IS EMPTY" in app.query_one(
-                "#library-status", Label
-            ).render().plain
+            assert (
+                "PLAYLIST IS EMPTY"
+                in app.query_one("#library-status", Label).render().plain
+            )
 
             library.set_favorite(liked_item.id, True)
             app.refresh_library_table()
@@ -369,9 +368,10 @@ def test_library_playlists_and_artists_ui(monkeypatch, tmp_path):
             app._handle_artist_row_selected(1)
             app.queue_selected_artist()
             assert len(app.playback_queue.entries) == 2
-            assert "FROM ARTIST B" in app.query_one(
-                "#library-status", Label
-            ).render().plain
+            assert (
+                "FROM ARTIST B"
+                in app.query_one("#library-status", Label).render().plain
+            )
 
             app._handle_artist_row_selected(0)
             artist_tracks.move_cursor(row=1)
@@ -425,9 +425,10 @@ def test_library_and_search_queue_visible_results(monkeypatch, tmp_path):
             app.queue_selected_library_track()
             assert len(app.playback_queue.entries) == 4
             assert app.playback_queue.entries[-1].track.title == "Gamma"
-            assert "ADDED TO QUEUE: GAMMA" in app.query_one(
-                "#library-status", Label
-            ).render().plain
+            assert (
+                "ADDED TO QUEUE: GAMMA"
+                in app.query_one("#library-status", Label).render().plain
+            )
 
             await _click(pilot, "#tab-btn-search")
             await pilot.pause()
@@ -467,9 +468,7 @@ def test_library_and_search_queue_visible_results(monkeypatch, tmp_path):
     asyncio.run(verify_visible_lists())
 
 
-def test_library_scan_worker_reports_completion_and_failures(
-    monkeypatch, tmp_path
-):
+def test_library_scan_worker_reports_completion_and_failures(monkeypatch, tmp_path):
     monkeypatch.setattr(tui.app, "load_config", lambda: {})
     monkeypatch.setattr(
         tui.app,

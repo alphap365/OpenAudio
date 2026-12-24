@@ -16,12 +16,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -31,9 +31,7 @@ SRC_DIR = REPO_ROOT / "src"
 def _python_env() -> dict[str, str]:
     env = dict(os.environ)
     current = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = (
-        f"{SRC_DIR}{os.pathsep}{current}" if current else str(SRC_DIR)
-    )
+    env["PYTHONPATH"] = f"{SRC_DIR}{os.pathsep}{current}" if current else str(SRC_DIR)
     return env
 
 
@@ -56,17 +54,13 @@ def _subprocess_ms(args: list[str], *, runs: int) -> float:
 def bench_startup_ms(runs: int) -> float:
     """Median time to start Python and execute ``openaudio --version``."""
 
-    return _subprocess_ms(
-        [sys.executable, "-m", "openaudio", "--version"], runs=runs
-    )
+    return _subprocess_ms([sys.executable, "-m", "openaudio", "--version"], runs=runs)
 
 
 def bench_import_ms(runs: int) -> float:
     """Median time to start Python and ``import openaudio``."""
 
-    return _subprocess_ms(
-        [sys.executable, "-c", "import openaudio"], runs=runs
-    )
+    return _subprocess_ms([sys.executable, "-c", "import openaudio"], runs=runs)
 
 
 def bench_matcher_scoring_us(iterations: int) -> float:
@@ -137,9 +131,7 @@ def collect_metrics(
         "platform": sys.platform,
         "startup_version_ms": round(bench_startup_ms(startup_runs), 2),
         "import_root_ms": round(bench_import_ms(startup_runs), 2),
-        "matcher_score_us": round(
-            bench_matcher_scoring_us(scoring_iterations), 3
-        ),
+        "matcher_score_us": round(bench_matcher_scoring_us(scoring_iterations), 3),
         "library_no_change_rescan_ms": round(
             bench_library_rescan_ms(library_tracks, library_runs), 2
         ),
@@ -165,9 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     metrics = collect_metrics()
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(
-            json.dumps(metrics, indent=2) + "\n", encoding="utf-8"
-        )
+        args.output.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     if args.json:
         print(json.dumps(metrics, indent=2))
     else:

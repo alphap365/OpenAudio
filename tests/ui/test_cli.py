@@ -15,7 +15,9 @@ def test_execute_download_reports_missing_ffmpeg(monkeypatch):
     monkeypatch.setattr(cli, "DownloadUI", lambda is_mobile=False: ui)
     monkeypatch.setattr(cli, "MobileUI", lambda: object())
     monkeypatch.setattr(cli, "is_ffmpeg_available", lambda: False)
-    monkeypatch.setattr(cli, "get_ffmpeg_install_instructions", lambda: "install ffmpeg")
+    monkeypatch.setattr(
+        cli, "get_ffmpeg_install_instructions", lambda: "install ffmpeg"
+    )
 
     result = cli.execute_download("track", DownloadOptions(), mobile=True)
 

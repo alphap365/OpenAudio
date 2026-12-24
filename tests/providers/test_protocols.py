@@ -21,17 +21,13 @@ class AsyncCatalog:
     def can_handle_url(self, url: str) -> bool:
         return url.startswith("https://catalog.test/")
 
-    async def resolve_url(
-        self, url: str, ctx: RequestContext
-    ) -> PlaylistInfo:
+    async def resolve_url(self, url: str, ctx: RequestContext) -> PlaylistInfo:
         return PlaylistInfo(
             title=ctx.request_id or url,
             tracks=[TrackMetadata(title="Resolved", source_url=url)],
         )
 
-    async def search(
-        self, query: str, limit: int, ctx: RequestContext
-    ) -> PlaylistInfo:
+    async def search(self, query: str, limit: int, ctx: RequestContext) -> PlaylistInfo:
         return PlaylistInfo(title=query, tracks=[])
 
 
@@ -67,13 +63,9 @@ def test_provider_protocols_accept_async_implementations():
         )
     )
     candidates = asyncio.run(
-        source.find_candidates(
-            TrackMetadata(title="Song"), RequestContext()
-        )
+        source.find_candidates(TrackMetadata(title="Song"), RequestContext())
     )
-    searched = asyncio.run(
-        upload.search("hello", 5, RequestContext())
-    )
+    searched = asyncio.run(upload.search("hello", 5, RequestContext()))
 
     assert resolved.title == "req-1"
     assert resolved.tracks[0].title == "Resolved"

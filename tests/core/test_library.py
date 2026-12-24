@@ -212,12 +212,16 @@ def test_metadata_repair_can_preview_or_safely_apply(tmp_path, monkeypatch):
     path.write_bytes(b"audio")
 
     def read_metadata(file_path):
-        return TrackMetadata(
-            title="Track",
-            artists=["Artist"],
-            album="Unknown Album",
-            source_provider="local",
-        ), file_path.stat().st_size, file_path.stat().st_mtime_ns
+        return (
+            TrackMetadata(
+                title="Track",
+                artists=["Artist"],
+                album="Unknown Album",
+                source_provider="local",
+            ),
+            file_path.stat().st_size,
+            file_path.stat().st_mtime_ns,
+        )
 
     monkeypatch.setattr(library, "_read_local_metadata", read_metadata)
 

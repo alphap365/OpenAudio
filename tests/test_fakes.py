@@ -1,11 +1,11 @@
 from pathlib import Path
 
 import pytest
+from fakes import FakeCatalogProvider, FakeDownloader, FakeVLC
 
 from openaudio.core.models import DownloadOptions, TrackMetadata
 from openaudio.core.streaming import AudioStreamer, VLCStreamSession
 from openaudio.domain.errors import DownloadError
-from fakes import FakeCatalogProvider, FakeDownloader, FakeVLC
 
 
 def _track(title: str = "Song") -> TrackMetadata:
@@ -30,9 +30,7 @@ def test_fake_catalog_provider_records_queries_and_supports_failures():
 
 def test_fake_catalog_provider_resolves_fake_urls():
     url = "fake://catalog/track/123"
-    provider = FakeCatalogProvider(
-        {url: [_track("Named Track")]}
-    )
+    provider = FakeCatalogProvider({url: [_track("Named Track")]})
 
     assert provider.supports_url(url) is True
     assert provider.supports_url("https://example.test") is False
@@ -95,9 +93,7 @@ def test_fake_vlc_drives_real_stream_session_lifecycle():
     assert media.options == [":http-referrer=https://example.test"]
 
 
-def test_fake_vlc_opens_local_session_through_real_streamer(
-    tmp_path, monkeypatch
-):
+def test_fake_vlc_opens_local_session_through_real_streamer(tmp_path, monkeypatch):
     audio = tmp_path / "local song.flac"
     audio.write_bytes(b"audio")
     vlc = FakeVLC(duration_ms=90_000)

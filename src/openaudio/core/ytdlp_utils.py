@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 
-def cookie_options(cookie_file: Optional[Path | str]) -> Dict[str, Any]:
+def cookie_options(cookie_file: Path | str | None) -> dict[str, Any]:
     """Return yt-dlp options for a configured cookies.txt file."""
     if not cookie_file:
         return {}

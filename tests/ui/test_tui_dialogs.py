@@ -2,6 +2,8 @@ import asyncio
 import threading
 
 import pytest
+from textual.widgets import Input, Label
+from tui_test_helpers import _click, _wait_for
 
 from openaudio.core.models import DownloadOptions
 from openaudio.ui import tui
@@ -12,9 +14,6 @@ from openaudio.ui.tui import (
     OpenAudioApp,
 )
 from openaudio.ui.tui.widgets import PlaylistNameDialog
-from textual.widgets import Input, Label
-
-from tui_test_helpers import _wait_for, _click
 
 
 def test_filename_conflict_dialog_hides_replace_when_overwrite_is_off(monkeypatch):
@@ -91,8 +90,10 @@ def test_filename_conflict_dialog_returns_choice_to_download_worker(monkeypatch)
             worker.start()
             await _wait_for(
                 pilot,
-                lambda: len(app.screen_stack) == 2
-                and bool(list(app.screen.query("#dialog-action-1"))),
+                lambda: (
+                    len(app.screen_stack) == 2
+                    and bool(list(app.screen.query("#dialog-action-1")))
+                ),
             )
             await _click(pilot, "#dialog-action-1")
             await asyncio.to_thread(worker.join, timeout=5)
@@ -121,9 +122,7 @@ def test_playlist_name_dialog_validates_empty_and_submits_on_enter(monkeypatch):
             assert error.render().plain == "PLAYLIST NAME CANNOT BE EMPTY"
             assert results == []
 
-            app.screen.query_one("#playlist-name-input", Input).value = (
-                "Focus Mix"
-            )
+            app.screen.query_one("#playlist-name-input", Input).value = "Focus Mix"
             await pilot.press("enter")
             await _wait_for(pilot, lambda: results == ["Focus Mix"])
             await _wait_for(pilot, lambda: len(app.screen_stack) == 1)

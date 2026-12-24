@@ -1,5 +1,8 @@
 import asyncio
 
+from textual.widgets import Button, Label, ProgressBar
+from tui_test_helpers import _click
+
 from openaudio.core.models import (
     DownloadOptions,
     DownloadProgress,
@@ -9,9 +12,6 @@ from openaudio.core.models import (
 )
 from openaudio.ui import tui
 from openaudio.ui.tui import OpenAudioApp
-from textual.widgets import Button, Label, ProgressBar
-
-from tui_test_helpers import _click
 
 
 def test_download_status_is_shown_by_dynamic_activity_indicator(monkeypatch):
@@ -94,6 +94,7 @@ def test_track_and_playlist_progress_bars_show_matching_percentages(monkeypatch)
                 rows,
                 ("#track-progress", "#batch-progress"),
                 ("#track-percent", "#batch-percent"),
+                strict=False,
             ):
                 for selector in (bar_id, percent_id):
                     region = app.query_one(selector).region
@@ -148,12 +149,17 @@ def test_partial_download_is_not_reported_as_complete(monkeypatch):
         async with app.run_test(size=(80, 40)):
             app._on_download_complete(2, 3, DownloadOptions().output_dir)
 
-            assert app.query_one("#monitor-title", Label).render().plain == "DOWNLOAD PARTIAL"
+            assert (
+                app.query_one("#monitor-title", Label).render().plain
+                == "DOWNLOAD PARTIAL"
+            )
             assert app.query_one("#track-info-label", Label).render().plain == (
                 "Saved: 2 / 3 tracks (0 skipped, 1 failed)"
             )
-            assert app.query_one("#activity-indicator", Label).render().plain.endswith(
-                "STATUS: PARTIAL"
+            assert (
+                app.query_one("#activity-indicator", Label)
+                .render()
+                .plain.endswith("STATUS: PARTIAL")
             )
 
     asyncio.run(verify_partial_status())

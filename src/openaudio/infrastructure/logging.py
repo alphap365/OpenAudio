@@ -177,9 +177,7 @@ def configure_from_env(
     if level is None and log_file is None and not force:
         return None
     all_secrets = tuple(
-        dict.fromkeys(
-            (*collect_env_secrets(env), *(s for s in secrets if s))
-        )
+        dict.fromkeys((*collect_env_secrets(env), *(s for s in secrets if s)))
     )
     return configure_logging(
         level,

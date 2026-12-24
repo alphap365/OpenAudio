@@ -45,15 +45,9 @@ def test_memory_cache_is_lru_with_ttl_and_prefix_invalidation():
 def test_cache_keys_include_provider_credential_mode_and_parts():
     first = make_cache_key("search", "spotify", "anonymous", "query", 10)
     same = cache_key("search", "spotify", "anonymous", "query", 10)
-    different_provider = make_cache_key(
-        "search", "ytmusic", "anonymous", "query", 10
-    )
-    different_mode = make_cache_key(
-        "search", "spotify", "authenticated", "query", 10
-    )
-    different_parts = make_cache_key(
-        "search", "spotify", "anonymous", "query", 20
-    )
+    different_provider = make_cache_key("search", "ytmusic", "anonymous", "query", 10)
+    different_mode = make_cache_key("search", "spotify", "authenticated", "query", 10)
+    different_parts = make_cache_key("search", "spotify", "anonymous", "query", 20)
 
     assert first == same
     assert first.startswith("search:spotify:anonymous:")
@@ -132,8 +126,7 @@ def test_tiered_cache_reads_through_and_coalesces_single_flight(tmp_path):
             return {"value": 42}
 
         tasks = [
-            asyncio.create_task(cache.get_or_create("shared", loader))
-            for _ in range(5)
+            asyncio.create_task(cache.get_or_create("shared", loader)) for _ in range(5)
         ]
         await asyncio.sleep(0.02)
         assert calls == 1

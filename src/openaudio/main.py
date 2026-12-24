@@ -41,19 +41,19 @@ def is_narrow_screen(threshold: int = 70) -> bool:
     return _impl(threshold)
 
 
-def OpenAudioApp() -> Any:  # noqa: N802 - compatibility name
+def OpenAudioApp() -> Any:
     from openaudio.ui.tui import OpenAudioApp as _impl
 
     return _impl()
 
 
-def MobileTUI() -> Any:  # noqa: N802 - compatibility name
+def MobileTUI() -> Any:
     from openaudio.ui.mobile import MobileTUI as _impl
 
     return _impl()
 
 
-def DownloadUI(*args: Any, **kwargs: Any) -> Any:  # noqa: N802 - compatibility name
+def DownloadUI(*args: Any, **kwargs: Any) -> Any:
     from openaudio.ui.progress import DownloadUI as _impl
 
     return _impl(*args, **kwargs)
@@ -84,9 +84,7 @@ def execute_stream(
 ) -> int:
     from openaudio.ui.cli import execute_stream as _impl
 
-    return _impl(
-        query_or_url, search_source=search_source, cookie_file=cookie_file
-    )
+    return _impl(query_or_url, search_source=search_source, cookie_file=cookie_file)
 
 
 def run_diagnostics() -> None:
@@ -134,6 +132,7 @@ def normalize_quality(q: str | None) -> str | None:
     if q_low in ("best", "lossless", "max"):
         return "best"
     return q
+
 
 RESERVED_CLI_COMMANDS = {"setup", "update", "uninstall", "doctor", "help"}
 
@@ -347,14 +346,11 @@ def main():
             print("OpenAudio: No input URL provided. Use 'openaudio --help' for usage.")
             sys.exit(1)
 
-        if args.mobile or (
-            (is_termux() or is_narrow_screen()) and not args.tui
-        ):
+        if args.mobile or ((is_termux() or is_narrow_screen()) and not args.tui):
             mobile_tui = MobileTUI()
             mobile_tui.start()
             sys.exit(0)
         else:
-
             app = OpenAudioApp()
             app.run()
             sys.exit(0)
@@ -420,6 +416,7 @@ def main():
             search_source=search_source,
         )
         sys.exit(code)
+
 
 if __name__ == "__main__":
     main()

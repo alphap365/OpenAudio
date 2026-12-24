@@ -17,9 +17,7 @@ def test_tag_file_dispatches_ogg_to_ogg_vorbis(monkeypatch, tmp_path):
         AudioTagger,
         "_tag_ogg",
         classmethod(
-            lambda cls, file_path, metadata, art, mime, lyrics: called.append(
-                file_path
-            )
+            lambda cls, file_path, metadata, art, mime, lyrics: called.append(file_path)
         ),
     )
 
@@ -64,7 +62,9 @@ def test_tag_file_returns_false_when_mutagen_tags_raise(monkeypatch, tmp_path):
     assert AudioTagger.tag_file(path, track, embed_cover=False) is False
 
 
-def test_fill_missing_metadata_preserves_existing_tags_and_artwork(monkeypatch, tmp_path):
+def test_fill_missing_metadata_preserves_existing_tags_and_artwork(
+    monkeypatch, tmp_path
+):
     path = tmp_path / "song.mp3"
     path.write_bytes(b"audio")
     tags = {
@@ -84,7 +84,9 @@ def test_fill_missing_metadata_preserves_existing_tags_and_artwork(monkeypatch, 
             self.saved = True
 
     audio = FakeAudio()
-    monkeypatch.setattr("openaudio.core.tagger.MutagenFile", lambda *_args, **_kwargs: audio)
+    monkeypatch.setattr(
+        "openaudio.core.tagger.MutagenFile", lambda *_args, **_kwargs: audio
+    )
     track = TrackMetadata(
         title="Enriched title",
         artists=["Artist"],

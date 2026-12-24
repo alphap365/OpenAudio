@@ -38,7 +38,14 @@ jobs:
         run: uv sync --python ${{ matrix.python-version }} --group dev
 
       - name: Run pytest
+        if: matrix.python-version != '3.13'
         run: uv run --python ${{ matrix.python-version }} pytest
+
+      - name: Run pytest with coverage gate
+        if: matrix.python-version == '3.13'
+        run: >-
+          uv run --python 3.13 pytest --cov=openaudio --cov-branch
+          --cov-report=term-missing --cov-fail-under=75
 
       - name: Run Ruff
         run: uv run --python ${{ matrix.python-version }} ruff check .
@@ -46,8 +53,8 @@ jobs:
       - name: Run ty
         run: uv run --python ${{ matrix.python-version }} ty check
 
-  quality-report:
-    name: Report-only quality checks
+  quality:
+    name: Quality checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -62,23 +69,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --python 3.13 --group dev
 
-      - name: Check Ruff formatting (report-only)
-        continue-on-error: true
-        run: uv run --python 3.13 ruff format --check src tests scripts
+      - name: Check Ruff formatting
+        run: uv run --python 3.13 ruff format --check .
 
-      - name: Run expanded Ruff lint (report-only)
-        continue-on-error: true
-        run: >-
-          uv run --python 3.13 ruff check --exit-zero
-          --select E4,E7,E9,F,E,W,B,UP,SIM,I .
+      - name: Run Ruff
+        run: uv run --python 3.13 ruff check .
 
-      - name: Run strict ty check (report-only)
+      - name: Run strict ty check (report-only until 1.2.0)
         continue-on-error: true
         run: uv run --python 3.13 ty check --error-on-warning
-
-      - name: Collect coverage baseline (report-only)
-        continue-on-error: true
-        run: uv run --python 3.13 pytest --cov=openaudio --cov-report=term-missing
 
   launcher-node-test:
     name: Node.js ${{ matrix.node-version }} launcher tests

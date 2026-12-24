@@ -47,9 +47,7 @@ def test_config_format_env_selects_sibling_toml_opt_in(tmp_path, monkeypatch):
 
     config.save_config({"format": "wav"})
     assert not json_file.exists()
-    assert schema.loads_toml(toml_file.read_text(encoding="utf-8")) == {
-        "format": "wav"
-    }
+    assert schema.loads_toml(toml_file.read_text(encoding="utf-8")) == {"format": "wav"}
 
 
 def test_existing_sibling_toml_is_detected_when_json_missing(tmp_path, monkeypatch):

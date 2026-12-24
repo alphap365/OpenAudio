@@ -28,8 +28,13 @@ def test_coercion_helpers_handle_invalid_and_clamped_values():
     assert schema.coerce_bool("off", True) is False
     assert schema.coerce_bool("", True) is True
     assert schema.coerce_bool(None, False) is False
-    assert schema.coerce_choice(" SPOTIFY ", "auto", schema.SUPPORTED_SEARCH_SOURCES) == "spotify"
-    assert schema.coerce_choice("bogus", "auto", schema.SUPPORTED_SEARCH_SOURCES) == "auto"
+    assert (
+        schema.coerce_choice(" SPOTIFY ", "auto", schema.SUPPORTED_SEARCH_SOURCES)
+        == "spotify"
+    )
+    assert (
+        schema.coerce_choice("bogus", "auto", schema.SUPPORTED_SEARCH_SOURCES) == "auto"
+    )
 
 
 def test_normalize_config_merges_defaults_and_normalizes_known_fields():
@@ -56,7 +61,10 @@ def test_normalize_config_merges_defaults_and_normalizes_known_fields():
 
 
 def test_normalize_config_rejects_unknown_search_source():
-    assert schema.normalize_config({"search_source": "musicbrainz"})["search_source"] == "auto"
+    assert (
+        schema.normalize_config({"search_source": "musicbrainz"})["search_source"]
+        == "auto"
+    )
 
 
 def test_toml_round_trip_supports_nested_values_and_quoted_keys():
@@ -82,9 +90,13 @@ def test_toml_ignores_and_validates_config_version():
     assert schema.loads_toml('config_version = 1\nformat = "flac"\n') == {
         "format": "flac"
     }
-    with pytest.raises(ConfigurationError, match="Unsupported configuration schema version"):
-        schema.loads_toml("config_version = 99\nformat = \"flac\"\n")
-    with pytest.raises(ConfigurationError, match="Unsupported configuration schema version"):
+    with pytest.raises(
+        ConfigurationError, match="Unsupported configuration schema version"
+    ):
+        schema.loads_toml('config_version = 99\nformat = "flac"\n')
+    with pytest.raises(
+        ConfigurationError, match="Unsupported configuration schema version"
+    ):
         schema.loads_toml("config_version = true\n")
 
 
@@ -128,13 +140,14 @@ def test_env_config_overrides_only_reads_setting_variables(monkeypatch):
         "format": "flac",
         "fetch_lyrics": "0",
     }
-    assert schema.config_env_name("concurrent_downloads") == "OPENAUDIO_CONCURRENT_DOWNLOADS"
+    assert (
+        schema.config_env_name("concurrent_downloads")
+        == "OPENAUDIO_CONCURRENT_DOWNLOADS"
+    )
 
 
 def test_116_config_fixture_loads_and_normalizes():
-    raw = json.loads(
-        (FIXTURES / "config_1_1_6.json").read_text(encoding="utf-8")
-    )
+    raw = json.loads((FIXTURES / "config_1_1_6.json").read_text(encoding="utf-8"))
     normalized = schema.normalize_config(raw)
 
     assert normalized["format"] == "flac"

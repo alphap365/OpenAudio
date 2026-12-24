@@ -3,13 +3,13 @@ from pathlib import Path
 import pytest
 
 from openaudio.core.archive import DownloadArchive, clear_archive_cache
+from openaudio.core.downloader import AudioDownloader
 from openaudio.core.models import (
     DownloadOptions,
     PlaylistInfo,
     TrackMetadata,
     TrackStatus,
 )
-from openaudio.core.downloader import AudioDownloader
 from openaudio.core.pipeline import DownloadFailedError, DownloadPipeline
 from openaudio.core.sequencer import FilenameCollisionCoordinator
 
@@ -129,7 +129,9 @@ def test_resolve_input_keeps_explicit_youtube_path(monkeypatch):
         ),
     )
 
-    result = DownloadPipeline.resolve_input("https://www.youtube.com/watch?v=abcdefghijk")
+    result = DownloadPipeline.resolve_input(
+        "https://www.youtube.com/watch?v=abcdefghijk"
+    )
 
     assert result is expected
 
@@ -203,9 +205,7 @@ def test_process_track_normalizes_a_single_pending_search_result(monkeypatch):
         assert target.total_tracks == 1
         raise RuntimeError("stop after normalization")
 
-    monkeypatch.setattr(
-        "openaudio.core.pipeline.MetadataEnricher.enrich", fail_enrich
-    )
+    monkeypatch.setattr("openaudio.core.pipeline.MetadataEnricher.enrich", fail_enrich)
 
     with pytest.raises(RuntimeError, match="stop after normalization"):
         DownloadPipeline.process_track(
@@ -485,9 +485,7 @@ def test_process_track_discovers_fallback_after_candidate_failure(
     assert track.youtube_id == "good1234567"
 
 
-def test_process_track_records_all_attempts_when_download_fails(
-    monkeypatch, tmp_path
-):
+def test_process_track_records_all_attempts_when_download_fails(monkeypatch, tmp_path):
     options = DownloadOptions(
         output_dir=tmp_path,
         fetch_lyrics=False,
@@ -769,6 +767,73 @@ def test_process_track_forwards_cookie_file_to_matcher(monkeypatch, tmp_path):
     assert calls == [options.cookie_file]
 
 
+def test_process_track_prefetches_remaining_candidates_when_enabled(
+    monkeypatch, tmp_path
+):
+    options = DownloadOptions(
+        output_dir=tmp_path,
+        fetch_lyrics=False,
+        embed_cover=False,
+        fill_missing_metadata=False,
+        prefetch_candidates=True,
+        cookie_file=Path("cookies.txt"),
+    )
+    first = "https://www.youtube.com/watch?v=first123456"
+    second = "https://www.youtube.com/watch?v=second12345"
+    third = "https://www.youtube.com/watch?v=third1234567"
+    track = TrackMetadata(title="Track", artists=["Artist"])
+    prefetch_events = []
+
+    class FakePrefetcher:
+        def __init__(self, resolver=None, **kwargs):
+            prefetch_events.append(("init", kwargs.get("max_pending")))
+
+        def submit(self, url, *, cookie_file=None):
+            prefetch_events.append(("submit", url, cookie_file))
+            return True
+
+        def close(self, *, wait=True, timeout=None):
+            prefetch_events.append(("close", wait))
+
+    monkeypatch.setattr("openaudio.core.pipeline.CandidatePrefetcher", FakePrefetcher)
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioMatcher.get_ranked_candidates",
+        classmethod(
+            lambda cls, target, cookie_file=None: [
+                (first, 100.0),
+                (second, 90.0),
+                (third, 80.0),
+            ]
+        ),
+    )
+
+    def fake_download(cls, target, dest_path, opts, **kwargs):
+        dest_path.write_bytes(b"a" * (AudioDownloader.MIN_VALID_FILE_SIZE + 1))
+        return dest_path
+
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioDownloader.download_audio",
+        classmethod(fake_download),
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.MetadataEnricher.enrich",
+        lambda *args, **kwargs: False,
+    )
+    monkeypatch.setattr(
+        "openaudio.core.pipeline.AudioTagger.tag_file",
+        lambda *args, **kwargs: True,
+    )
+
+    DownloadPipeline.process_track(track, options)
+
+    assert prefetch_events == [
+        ("init", 2),
+        ("submit", second, options.cookie_file),
+        ("submit", third, options.cookie_file),
+        ("close", False),
+    ]
+
+
 def test_resolve_input_forwards_cookie_to_youtube_and_search(monkeypatch):
     expected = PlaylistInfo(title="Track")
     calls = []
@@ -790,10 +855,15 @@ def test_resolve_input_forwards_cookie_to_youtube_and_search(monkeypatch):
     )
 
     cookies = Path("cookies.txt")
-    assert DownloadPipeline.resolve_input(
-        "https://www.youtube.com/watch?v=abcdefghijk", cookie_file=cookies
-    ) is expected
-    assert DownloadPipeline.resolve_input("Artist Track", cookie_file=cookies) is expected
+    assert (
+        DownloadPipeline.resolve_input(
+            "https://www.youtube.com/watch?v=abcdefghijk", cookie_file=cookies
+        )
+        is expected
+    )
+    assert (
+        DownloadPipeline.resolve_input("Artist Track", cookie_file=cookies) is expected
+    )
     assert calls == [
         ("youtube", "https://www.youtube.com/watch?v=abcdefghijk", cookies),
         ("search", "Artist Track", cookies),
@@ -846,7 +916,4 @@ def test_search_fallback_passes_cookie_file_to_ytdlp(monkeypatch):
     )
 
     assert result.tracks[0].title == "Track"
-    assert extractor_options[0]["cookiefile"] == str(
-        Path("cookies.txt").expanduser()
-    )
-
+    assert extractor_options[0]["cookiefile"] == str(Path("cookies.txt").expanduser())

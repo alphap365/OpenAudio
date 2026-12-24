@@ -125,7 +125,9 @@ def test_spotipyfree_track_maps_metadata_and_cover():
             "release_date": "1998-01-01",
             "images": [{"url": "cover.jpg", "width": 640, "height": 640}],
         },
-        "external_urls": {"spotify": "https://open.spotify.com/track/67Hna13dNDkZvBpTXRIaOJ"},
+        "external_urls": {
+            "spotify": "https://open.spotify.com/track/67Hna13dNDkZvBpTXRIaOJ"
+        },
     }
 
     playlist = SpotifyExtractor._spotipyfree_track(
@@ -159,10 +161,7 @@ def test_spotipyfree_track_tolerates_null_external_urls():
         item, "https://open.spotify.com/track/example"
     )
 
-    assert (
-        playlist.tracks[0].source_url
-        == "https://open.spotify.com/track/example"
-    )
+    assert playlist.tracks[0].source_url == "https://open.spotify.com/track/example"
 
 
 def test_spotipyfree_playlist_maps_items_and_falls_back_to_playlist_cover():
@@ -433,9 +432,7 @@ def test_search_tracks_maps_items_and_skips_malformed(monkeypatch):
             "external_urls": {},
         },
     ]
-    monkeypatch.setattr(
-        SpotifyCatalog, "search_tracks", lambda query, limit=20: items
-    )
+    monkeypatch.setattr(SpotifyCatalog, "search_tracks", lambda query, limit=20: items)
 
     result = SpotifyExtractor.search_tracks("massive attack teardrop", limit=2)
 
@@ -467,9 +464,7 @@ def test_search_track_returns_only_the_first_result(monkeypatch):
             "external_urls": {},
         },
     ]
-    monkeypatch.setattr(
-        SpotifyCatalog, "search_tracks", lambda query, limit=20: items
-    )
+    monkeypatch.setattr(SpotifyCatalog, "search_tracks", lambda query, limit=20: items)
 
     result = SpotifyExtractor.search_track("teardrop")
 

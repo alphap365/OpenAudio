@@ -2,24 +2,21 @@ import asyncio
 import threading
 
 from PIL import Image as PILImage
-
-from openaudio.core.models import DownloadOptions, TrackMetadata
-from openaudio.ui import tui
-from openaudio.ui.tui import AlbumArt, OpenAudioApp, SeekBar
-from openaudio.ui.tui.queue import QueueEntry
 from textual.widgets import (
     Button,
     DataTable,
     Input,
     Label,
 )
-
 from tui_test_helpers import _click, _FakeQueueSession
 
+from openaudio.core.models import DownloadOptions, TrackMetadata
+from openaudio.ui import tui
+from openaudio.ui.tui import AlbumArt, OpenAudioApp, SeekBar
+from openaudio.ui.tui.queue import QueueEntry
 
-def test_stream_file_url_input_plays_local_audio_and_queues_it(
-    monkeypatch, tmp_path
-):
+
+def test_stream_file_url_input_plays_local_audio_and_queues_it(monkeypatch, tmp_path):
     monkeypatch.setattr(tui.app, "load_config", lambda: {})
     monkeypatch.setattr(
         tui.app,
@@ -57,9 +54,10 @@ def test_stream_file_url_input_plays_local_audio_and_queues_it(
             assert entry.track == metadata
             assert app.playback_queue.index == 0
             assert app.playback_queue.source_label == "Local file"
-            assert app.query_one(
-                "#stream-queue-source", Label
-            ).render().plain == "PLAYING FROM: Local file"
+            assert (
+                app.query_one("#stream-queue-source", Label).render().plain
+                == "PLAYING FROM: Local file"
+            )
 
     asyncio.run(verify_local_file_url())
 
@@ -135,10 +133,14 @@ def test_stream_seek_bar_supports_mouse_and_arrow_keys(monkeypatch):
             await pilot.pause()
 
             assert calls == [25]
-            assert app.query_one("#stream-status", Label).render().plain == "SEEKED TO 00:25"
+            assert (
+                app.query_one("#stream-status", Label).render().plain
+                == "SEEKED TO 00:25"
+            )
 
             calls.clear()
-            await _click(pilot, 
+            await _click(
+                pilot,
                 seek_bar,
                 offset=(seek_bar.size.width - 1, 0),
             )
@@ -159,8 +161,8 @@ def test_stream_play_pause_and_stop_buttons_toggle_state(monkeypatch):
             await pilot.pause()
             worker_calls = []
             app.run_stream_worker = (
-                lambda query, generation, track=None, preserve_queue=False: worker_calls.append(
-                    (query, track, preserve_queue)
+                lambda query, generation, track=None, preserve_queue=False: (
+                    worker_calls.append((query, track, preserve_queue))
                 )
             )
             app.load_stream_artwork = lambda *args, **kwargs: None
@@ -384,8 +386,8 @@ def test_stream_direct_input_and_queue_entries_preserve_queue(monkeypatch):
         async with app.run_test(size=(80, 30)):
             worker_calls = []
             app.run_stream_worker = (
-                lambda query, generation, track=None, preserve_queue=False: worker_calls.append(
-                    (query, track, preserve_queue)
+                lambda query, generation, track=None, preserve_queue=False: (
+                    worker_calls.append((query, track, preserve_queue))
                 )
             )
             tracks = [
@@ -468,12 +470,8 @@ def test_stale_stream_events_are_ignored(monkeypatch):
                 "IDLE STATE"
             )
 
-            app._on_stream_lyrics_ready(
-                [(0.0, "Stale lyric")], None, stale_generation
-            )
-            assert app.query_one(
-                "#stream-lyrics-preview", Label
-            ).has_class("hidden")
+            app._on_stream_lyrics_ready([(0.0, "Stale lyric")], None, stale_generation)
+            assert app.query_one("#stream-lyrics-preview", Label).has_class("hidden")
             assert app._stream_lyrics == []
 
             app._on_stream_artwork_ready(
@@ -499,6 +497,7 @@ def test_app_teardown_survives_stream_close_error_and_cancels_work(monkeypatch):
         state = {}
 
         async with app.run_test(size=(80, 40)) as pilot:
+
             class FailingSession:
                 def close(self):
                     state["closed"] = True
@@ -537,6 +536,7 @@ def test_quit_action_survives_failing_stream_close(monkeypatch):
         closed = []
 
         async with app.run_test(size=(80, 40)) as pilot:
+
             class FailingSession:
                 def close(self):
                     closed.append(True)
@@ -560,6 +560,7 @@ def test_worker_ui_dispatch_drops_callbacks_during_shutdown_race(monkeypatch):
         calls = []
 
         async with app.run_test(size=(80, 40)):
+
             def fail_dispatch(callback, *args, **kwargs):
                 raise RuntimeError("App is not running")
 

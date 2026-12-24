@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from typing import Any
 
 from rapidfuzz import fuzz
 
-from openaudio.core.models import (
+from openaudio.domain.models import (
     TrackMetadata,
     is_missing_album,
     normalize_release_year,
 )
-from openaudio.core.spotify import SpotifyCatalog, SpotifyExtractor
+from openaudio.providers.spotify import SpotifyCatalog, SpotifyExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +42,15 @@ def _qualifiers(text: str) -> set[str]:
 
 
 def _artist_similarity(target: Sequence[str], candidate: Sequence[str]) -> float:
-    targets = [name for name in target if name and name.casefold() not in _UNKNOWN_ARTISTS]
+    targets = [
+        name for name in target if name and name.casefold() not in _UNKNOWN_ARTISTS
+    ]
     candidates = [
         name for name in candidate if name and name.casefold() not in _UNKNOWN_ARTISTS
     ]
     if not targets or not candidates:
         return 100.0
-    return max(
-        fuzz.token_set_ratio(a, b) for a in targets for b in candidates
-    )
+    return max(fuzz.token_set_ratio(a, b) for a in targets for b in candidates)
 
 
 def _duration_score(target_seconds: float, candidate_seconds: float) -> float:
@@ -79,7 +80,7 @@ def _album_object(item: dict) -> dict:
     return album if isinstance(album, dict) else {}
 
 
-def _artist_names(values: Any) -> List[str]:
+def _artist_names(values: Any) -> list[str]:
     return SpotifyExtractor._artist_names(values)
 
 
@@ -178,10 +179,10 @@ class MetadataEnricher:
     @classmethod
     def _pick_best(
         cls, track: TrackMetadata, items: Sequence[dict]
-    ) -> Tuple[Optional[dict], float]:
+    ) -> tuple[dict | None, float]:
         target_title = _normalize(track.title)
         target_qualifiers = _qualifiers(track.title)
-        best_item: Optional[dict] = None
+        best_item: dict | None = None
         best_score = -1.0
 
         for item in items:
@@ -237,9 +238,7 @@ class MetadataEnricher:
         try:
             details = SpotifyCatalog.track_details(track_id)
         except Exception:
-            logger.debug(
-                "Spotify track details failed for %s", track_id, exc_info=True
-            )
+            logger.debug("Spotify track details failed for %s", track_id, exc_info=True)
             return False
         if not details:
             return False
@@ -279,9 +278,7 @@ class MetadataEnricher:
         try:
             details = SpotifyCatalog.track_details(track_id)
         except Exception:
-            logger.debug(
-                "Spotify track details failed for %s", track_id, exc_info=True
-            )
+            logger.debug("Spotify track details failed for %s", track_id, exc_info=True)
             return candidate
 
         if not details:
@@ -290,9 +287,9 @@ class MetadataEnricher:
         return SpotifyCatalog.merge_track_details(candidate, details)
 
     @classmethod
-    def _fill(cls, track: TrackMetadata, candidate: dict) -> List[str]:
+    def _fill(cls, track: TrackMetadata, candidate: dict) -> list[str]:
         album = _album_object(candidate)
-        filled: List[str] = []
+        filled: list[str] = []
 
         if is_missing_album(track.album):
             album_name = album.get("name")

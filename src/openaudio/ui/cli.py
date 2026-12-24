@@ -1,8 +1,9 @@
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
+
 from rich.console import Console
 from rich.progress import (
     BarColumn,
@@ -15,11 +16,11 @@ from rich.progress import (
 from rich.prompt import Prompt
 
 from openaudio.core.config import load_config
-from openaudio.core.m3u import write_playlist_m3u8
-from openaudio.core.models import DownloadOptions, DownloadProgress, TrackStatus
-from openaudio.core.pipeline import DownloadPipeline
-from openaudio.core.sequencer import FilenameCollisionCoordinator
 from openaudio.core.streaming import AudioStreamer
+from openaudio.domain.models import DownloadOptions, DownloadProgress, TrackStatus
+from openaudio.download.m3u import write_playlist_m3u8
+from openaudio.download.pipeline import DownloadPipeline
+from openaudio.download.sequencer import FilenameCollisionCoordinator
 from openaudio.ui.mobile import MobileUI
 from openaudio.ui.progress import DownloadUI
 from openaudio.utils.formatting import sanitize_filename
@@ -97,24 +98,39 @@ def run_diagnostics():
 
     plat = get_platform_name()
     console.print(f"• [bold white]PLATFORM:[/bold white] [white]{plat}[/white]")
-    console.print(f"• [bold white]PYTHON VERSION:[/bold white] [white]{sys.version.split()[0]}[/white]")
+    console.print(
+        f"• [bold white]PYTHON VERSION:[/bold white] [white]{sys.version.split()[0]}[/white]"
+    )
 
     if is_ffmpeg_available():
         fpath = get_ffmpeg_path()
-        console.print(f"• [bold white]FFMPEG:[/bold white] [bold white][ OK ][/bold white] ({fpath})")
+        console.print(
+            f"• [bold white]FFMPEG:[/bold white] [bold white][ OK ][/bold white] ({fpath})"
+        )
     else:
-        console.print("• [bold white]FFMPEG:[/bold white] [bold white][ NOT FOUND ][/bold white]")
-        console.print(f"  [dim]Install command: {get_ffmpeg_install_instructions()}[/dim]")
+        console.print(
+            "• [bold white]FFMPEG:[/bold white] [bold white][ NOT FOUND ][/bold white]"
+        )
+        console.print(
+            f"  [dim]Install command: {get_ffmpeg_install_instructions()}[/dim]"
+        )
 
     online = check_internet_connection()
     if online:
-        console.print("• [bold white]INTERNET LINK:[/bold white] [bold white][ ONLINE ][/bold white]")
+        console.print(
+            "• [bold white]INTERNET LINK:[/bold white] [bold white][ ONLINE ][/bold white]"
+        )
     else:
-        console.print("• [bold white]INTERNET LINK:[/bold white] [bold white][ OFFLINE ][/bold white]")
+        console.print(
+            "• [bold white]INTERNET LINK:[/bold white] [bold white][ OFFLINE ][/bold white]"
+        )
 
     out_dir = get_default_music_dir()
-    console.print(f"• [bold white]DEFAULT MUSIC FOLDER:[/bold white] [white]{out_dir}[/white]")
+    console.print(
+        f"• [bold white]DEFAULT MUSIC FOLDER:[/bold white] [white]{out_dir}[/white]"
+    )
     console.print("═" * 45 + "\n")
+
 
 def execute_download(
     query_or_url: str,
@@ -139,7 +155,9 @@ def execute_download(
     sp_secret = cfg.get("spotify_client_secret", "")
     source = search_source or cfg.get("search_source", "auto")
 
-    with console.status("[bold white]Fetching metadata...[/bold white]", spinner="dots"):
+    with console.status(
+        "[bold white]Fetching metadata...[/bold white]", spinner="dots"
+    ):
         try:
             resolve_kwargs: dict[str, Any] = {
                 "spotify_client_id": sp_id,
@@ -175,7 +193,9 @@ def execute_download(
     if options.mobile_mode or mobile:
         mobile_ui.print_header(f"{playlist.title} ({playlist.total_tracks} tracks)")
     else:
-        ui.display_playlist_header(playlist, target_dir, options.format, options.bitrate)
+        ui.display_playlist_header(
+            playlist, target_dir, options.format, options.bitrate
+        )
 
     successful = 0
     failed = 0
@@ -196,7 +216,9 @@ def execute_download(
             paths = dict(output_paths)
         written = write_playlist_m3u8(playlist, paths, target_dir)
         if written is not None:
-            console.print(f"\n[bold white][ PLAYLIST ] Saved {written.name}[/bold white]")
+            console.print(
+                f"\n[bold white][ PLAYLIST ] Saved {written.name}[/bold white]"
+            )
 
     def prompt_filename_collision(path: Path, allow_replace: bool) -> str:
         console.print(f"Filename conflict: {path}", markup=False)
@@ -209,7 +231,9 @@ def execute_download(
     if options.mobile_mode or mobile:
         if concurrency <= 1 or playlist.total_tracks <= 1:
             for idx, track in enumerate(playlist.tracks, 1):
-                mobile_ui.print_track_start(idx, playlist.total_tracks, track.title, track.primary_artist)
+                mobile_ui.print_track_start(
+                    idx, playlist.total_tracks, track.title, track.primary_artist
+                )
                 try:
                     out_path = DownloadPipeline.process_track(
                         track,
@@ -227,9 +251,12 @@ def execute_download(
                     mobile_ui.print_error(str(e))
                     failed += 1
         else:
+
             def mobile_worker(item):
                 idx, track = item
-                mobile_ui.print_track_start(idx, playlist.total_tracks, track.title, track.primary_artist)
+                mobile_ui.print_track_start(
+                    idx, playlist.total_tracks, track.title, track.primary_artist
+                )
                 try:
                     out_path = DownloadPipeline.process_track(
                         track,
@@ -244,11 +271,15 @@ def execute_download(
                     record_output(idx, out_path)
                     return True
                 except Exception as e:
-                    mobile_ui.print_error(f"[{idx}/{playlist.total_tracks}] {track.title}: {e}")
+                    mobile_ui.print_error(
+                        f"[{idx}/{playlist.total_tracks}] {track.title}: {e}"
+                    )
                     return False
 
             with ThreadPoolExecutor(max_workers=concurrency) as executor:
-                results = list(executor.map(mobile_worker, enumerate(playlist.tracks, 1)))
+                results = list(
+                    executor.map(mobile_worker, enumerate(playlist.tracks, 1))
+                )
                 successful = sum(1 for r in results if r)
                 failed = len(results) - successful
 
@@ -288,20 +319,28 @@ def execute_download(
                     completed=0,
                 )
 
-                def progress_callback(p: DownloadProgress):
+                def progress_callback(p: DownloadProgress, label: str = track_label):
                     if p.status == TrackStatus.MATCHING:
-                        progress.update(current_task, description=f"Matching: {track_label}")
+                        progress.update(current_task, description=f"Matching: {label}")
                     elif p.status == TrackStatus.DOWNLOADING:
                         speed = f" | {p.speed_str}" if p.speed_str else ""
                         progress.update(
                             current_task,
-                            description=f"Downloading: {track_label}{speed}",
+                            description=f"Downloading: {label}{speed}",
                             completed=p.download_percent,
                         )
                     elif p.status == TrackStatus.CONVERTING:
-                        progress.update(current_task, description=f"Converting: {track_label}", completed=100)
+                        progress.update(
+                            current_task,
+                            description=f"Converting: {label}",
+                            completed=100,
+                        )
                     elif p.status == TrackStatus.TAGGING:
-                        progress.update(current_task, description=f"Tagging & Art: {track_label}", completed=100)
+                        progress.update(
+                            current_task,
+                            description=f"Tagging & Art: {label}",
+                            completed=100,
+                        )
 
                 try:
                     out_path = DownloadPipeline.process_track(
@@ -317,7 +356,9 @@ def execute_download(
                     record_output(idx, out_path)
                     successful += 1
                 except Exception as e:
-                    console.print(f"\n[bold white][ ERROR ] Failed to download {track.title}: {e}[/bold white]")
+                    console.print(
+                        f"\n[bold white][ ERROR ] Failed to download {track.title}: {e}[/bold white]"
+                    )
                     failed += 1
 
                 progress.update(current_task, completed=100)
@@ -336,9 +377,15 @@ def execute_download(
 
                 def track_cb(p: DownloadProgress):
                     speed = f" | {p.speed_str}" if p.speed_str else ""
-                    desc = f"Downloading: {track_label}{speed}" if p.status == TrackStatus.DOWNLOADING else f"{p.status.value.capitalize()}: {track_label}"
+                    desc = (
+                        f"Downloading: {track_label}{speed}"
+                        if p.status == TrackStatus.DOWNLOADING
+                        else f"{p.status.value.capitalize()}: {track_label}"
+                    )
                     with task_lock:
-                        progress.update(task_id, description=desc, completed=p.download_percent)
+                        progress.update(
+                            task_id, description=desc, completed=p.download_percent
+                        )
 
                 ok = False
                 try:
@@ -355,7 +402,9 @@ def execute_download(
                     record_output(idx, out_path)
                     ok = True
                 except Exception as e:
-                    console.print(f"\n[bold white][ ERROR ] Failed to download {track.title}: {e}[/bold white]")
+                    console.print(
+                        f"\n[bold white][ ERROR ] Failed to download {track.title}: {e}[/bold white]"
+                    )
                     ok = False
                 finally:
                     with task_lock:
@@ -364,12 +413,16 @@ def execute_download(
                 return ok
 
             with ThreadPoolExecutor(max_workers=concurrency) as executor:
-                results = list(executor.map(progress_worker, enumerate(playlist.tracks, 1)))
+                results = list(
+                    executor.map(progress_worker, enumerate(playlist.tracks, 1))
+                )
                 successful = sum(1 for r in results if r)
                 failed = len(results) - successful
 
     write_playlist_file()
     if not is_batch:
-        ui.display_completion_summary(successful, failed, playlist.total_tracks, target_dir)
+        ui.display_completion_summary(
+            successful, failed, playlist.total_tracks, target_dir
+        )
 
     return 0 if failed == 0 else 1

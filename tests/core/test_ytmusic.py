@@ -133,7 +133,9 @@ def test_resolve_track_builds_ytmusic_track_metadata():
             }
         ]
     )
-    playlist = YTMusicResolver(client=client).resolve_track("The Weeknd Blinding Lights")
+    playlist = YTMusicResolver(client=client).resolve_track(
+        "The Weeknd Blinding Lights"
+    )
 
     track = playlist.tracks[0]
     assert playlist.source_type == "ytmusic"

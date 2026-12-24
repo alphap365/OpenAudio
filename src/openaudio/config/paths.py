@@ -28,9 +28,7 @@ def _platform_path(kind: str) -> Path:
     if platformdirs is not None:
         if kind == "config":
             return Path(
-                platformdirs.user_config_path(
-                    APP_NAME, appauthor=False, roaming=True
-                )
+                platformdirs.user_config_path(APP_NAME, appauthor=False, roaming=True)
             )
         if kind == "data":
             return Path(platformdirs.user_data_path(APP_NAME, appauthor=False))
@@ -64,8 +62,7 @@ def _platform_path(kind: str) -> Path:
     if kind == "cache":
         return Path(os.environ.get("XDG_CACHE_HOME") or (home / ".cache")) / APP_NAME
     return (
-        Path(os.environ.get("XDG_STATE_HOME") or (home / ".local" / "state"))
-        / APP_NAME
+        Path(os.environ.get("XDG_STATE_HOME") or (home / ".local" / "state")) / APP_NAME
     )
 
 

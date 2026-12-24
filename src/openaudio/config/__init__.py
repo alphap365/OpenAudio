@@ -1,7 +1,11 @@
 """Configuration schema, paths, and JSON/TOML helpers."""
 
 from openaudio.config.migrate import (
+    MigrationReport,
+    migrate_all,
+    migrate_config_to_platform,
     migrate_json_to_toml,
+    migrate_library_database_to_platform,
     read_raw_config,
     write_config_file,
     write_toml_config,
@@ -39,6 +43,7 @@ __all__ = [
     "LEGACY_DEFAULT_NAMING_TEMPLATE",
     "SUPPORTED_FORMATS",
     "SUPPORTED_SEARCH_SOURCES",
+    "MigrationReport",
     "cache_dir",
     "config_dir",
     "config_json_file",
@@ -50,7 +55,10 @@ __all__ = [
     "library_database_file",
     "loads_toml",
     "log_dir",
+    "migrate_all",
+    "migrate_config_to_platform",
     "migrate_json_to_toml",
+    "migrate_library_database_to_platform",
     "normalize_config",
     "read_raw_config",
     "validate_config",

@@ -1,14 +1,15 @@
 import logging
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
-from rapidfuzz import fuzz
-import yt_dlp
+from typing import Any, ClassVar
 
-from openaudio.core.models import TrackMetadata, is_missing_album
-from openaudio.core.youtube import YouTubeExtractor
+import yt_dlp
+from rapidfuzz import fuzz
+
 from openaudio.core.ytdlp_utils import cookie_options
-from openaudio.core.ytmusic import YTMusicResolver
+from openaudio.domain.models import TrackMetadata, is_missing_album
+from openaudio.providers.youtube import YouTubeExtractor
+from openaudio.providers.ytmusic import YTMusicResolver
 
 # Keep a stable reference for scoring fallbacks. Tests and callers may replace
 # the `YTMusicResolver` name, but the scoring implementation itself is constant.
@@ -16,9 +17,9 @@ _YTMusicResolverImpl = YTMusicResolver
 
 logger = logging.getLogger(__name__)
 
-class AudioMatcher:
 
-    YDL_EXTRACTOR_ARGS = {
+class AudioMatcher:
+    YDL_EXTRACTOR_ARGS: ClassVar[dict[str, Any]] = {
         "youtube": {
             # Current yt-dlp processes clients left to right; keep web last so
             # it is never the first player response requested.
@@ -36,9 +37,9 @@ class AudioMatcher:
     def get_ranked_candidates(
         cls,
         track: TrackMetadata,
-        exclude_ids: Optional[Set[str]] = None,
-        cookie_file: Optional[Path | str] = None,
-    ) -> List[Tuple[str, float]]:
+        exclude_ids: set[str] | None = None,
+        cookie_file: Path | str | None = None,
+    ) -> list[tuple[str, float]]:
         excluded = exclude_ids or set()
 
         # A URL from an explicit link, a YTMusic recording lookup, or a yt-dlp
@@ -59,23 +60,21 @@ class AudioMatcher:
     def get_fallback_candidates(
         cls,
         track: TrackMetadata,
-        exclude_ids: Optional[Set[str]] = None,
-        cookie_file: Optional[Path | str] = None,
-    ) -> List[Tuple[str, float]]:
+        exclude_ids: set[str] | None = None,
+        cookie_file: Path | str | None = None,
+    ) -> list[tuple[str, float]]:
         """Discover replacement sources after an authoritative URL failed."""
 
-        return cls._discover_candidates(
-            track, set(exclude_ids or set()), cookie_file
-        )
+        return cls._discover_candidates(track, set(exclude_ids or set()), cookie_file)
 
     @classmethod
     def _discover_candidates(
         cls,
         track: TrackMetadata,
-        excluded: Set[str],
-        cookie_file: Optional[Path | str] = None,
-    ) -> List[Tuple[str, float]]:
-        candidates: Dict[str, float] = {}
+        excluded: set[str],
+        cookie_file: Path | str | None = None,
+    ) -> list[tuple[str, float]]:
+        candidates: dict[str, float] = {}
 
         # Prefer YTMusic for music-native recording/source discovery. Keep the
         # existing yt-dlp search below as a compatibility/fallback path.
@@ -115,7 +114,9 @@ class AudioMatcher:
         except Exception:
             # YTMusic is an enhancement, not a hard dependency. The legacy
             # yt-dlp search remains the fallback when it is unavailable or fails.
-            logger.debug("YTMusic resolution failed; using yt-dlp fallback", exc_info=True)
+            logger.debug(
+                "YTMusic resolution failed; using yt-dlp fallback", exc_info=True
+            )
 
         # The yt-dlp fallback is only needed when the catalog could not provide
         # a high-confidence source.
@@ -146,13 +147,13 @@ class AudioMatcher:
     def _add_ytdlp_candidates(
         cls,
         track: TrackMetadata,
-        candidates: Dict[str, float],
-        excluded: Set[str],
-        cookie_file: Optional[Path | str] = None,
+        candidates: dict[str, float],
+        excluded: set[str],
+        cookie_file: Path | str | None = None,
     ) -> None:
         clean_title = re.sub(r"\s*[\(\[].*?[\)\]]", "", track.title).strip()
-        queries: List[str] = []
-        seen: Set[str] = set()
+        queries: list[str] = []
+        seen: set[str] = set()
         for query in (
             f"ytsearch{cls.FALLBACK_SEARCH_LIMIT}:{track.primary_artist} - {clean_title} Official Audio",
             f"ytsearch{cls.FALLBACK_SEARCH_LIMIT}:{track.primary_artist} {clean_title} audio",
@@ -208,17 +209,23 @@ class AudioMatcher:
         cls,
         track: TrackMetadata,
         force_search: bool = False,
-        exclude_ids: Optional[Set[str]] = None,
-    ) -> Tuple[str, float]:
+        exclude_ids: set[str] | None = None,
+    ) -> tuple[str, float]:
         excluded = exclude_ids or set()
-        if not force_search and track.youtube_url and track.source_provider in ("youtube", "ytmusic"):
+        if (
+            not force_search
+            and track.youtube_url
+            and track.source_provider in ("youtube", "ytmusic")
+        ):
             vid = track.youtube_id or YouTubeExtractor.parse_video_id(track.youtube_url)
             if vid and vid not in excluded:
                 return track.youtube_url, 100.0
 
         candidates = cls.get_ranked_candidates(track, exclude_ids=excluded)
         if not candidates:
-            raise RuntimeError(f"No active YouTube audio candidates found for '{track.artist_str} - {track.title}'")
+            raise RuntimeError(
+                f"No active YouTube audio candidates found for '{track.artist_str} - {track.title}'"
+            )
 
         best_url, best_score = candidates[0]
         track.youtube_url = best_url
@@ -229,7 +236,9 @@ class AudioMatcher:
     @classmethod
     def _score_candidate(cls, target: TrackMetadata, candidate: dict) -> float:
         cand_title = candidate.get("title", "").lower()
-        cand_channel = (candidate.get("uploader") or candidate.get("channel") or "").lower()
+        cand_channel = (
+            candidate.get("uploader") or candidate.get("channel") or ""
+        ).lower()
         cand_duration = float(candidate.get("duration", 0) or 0)
 
         target_title = target.title.lower()
@@ -254,7 +263,10 @@ class AudioMatcher:
             score += 25.0
         else:
             for extra_art in target.artists[1:]:
-                if fuzz.partial_ratio(extra_art.lower(), cand_title) >= 70 or fuzz.partial_ratio(extra_art.lower(), cand_channel) >= 70:
+                if (
+                    fuzz.partial_ratio(extra_art.lower(), cand_title) >= 70
+                    or fuzz.partial_ratio(extra_art.lower(), cand_channel) >= 70
+                ):
                     score += 15.0
                     break
 
@@ -275,13 +287,27 @@ class AudioMatcher:
 
         if cand_channel.endswith("- topic"):
             score += 10.0
-        elif "official audio" in cand_title or "official lyric video" in cand_title or "official music video" in cand_title:
+        elif (
+            "official audio" in cand_title
+            or "official lyric video" in cand_title
+            or "official music video" in cand_title
+        ):
             score += 6.0
 
         unwanted_keywords = [
-            "cover", "karaoke", "live", "concert", "reaction",
-            "slowed", "reverb", "8d audio", "1 hour", "10 hours",
-            "extended mix", "tribute", "instrumental"
+            "cover",
+            "karaoke",
+            "live",
+            "concert",
+            "reaction",
+            "slowed",
+            "reverb",
+            "8d audio",
+            "1 hour",
+            "10 hours",
+            "extended mix",
+            "tribute",
+            "instrumental",
         ]
 
         for kw in unwanted_keywords:

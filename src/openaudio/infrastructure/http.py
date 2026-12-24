@@ -96,9 +96,7 @@ class HttpClientConfig:
             raise ValueError("user_agent cannot be empty")
 
 
-def parse_retry_after(
-    value: str | None, *, now: float | None = None
-) -> float | None:
+def parse_retry_after(value: str | None, *, now: float | None = None) -> float | None:
     """Parse a ``Retry-After`` header as delta seconds or HTTP date."""
 
     if not value:
@@ -229,9 +227,7 @@ class HttpClient:
             )
         self.config = config
         self._sleep = sleep if sleep is not None else asyncio.sleep
-        self._random = (
-            random_source if random_source is not None else random.random
-        )
+        self._random = random_source if random_source is not None else random.random
         self._host_semaphores: dict[str, asyncio.Semaphore] = {}
         self._closed = False
 
@@ -259,9 +255,7 @@ class HttpClient:
             )
             self._client = httpx.AsyncClient(
                 base_url=config.base_url,
-                timeout=httpx.Timeout(
-                    config.timeout, connect=effective_connect
-                ),
+                timeout=httpx.Timeout(config.timeout, connect=effective_connect),
                 limits=httpx.Limits(
                     max_connections=config.max_connections,
                     max_keepalive_connections=config.max_keepalive_connections,
@@ -378,9 +372,7 @@ class HttpClient:
         }
         send_kwargs.update(kwargs)
         send_kwargs = {
-            key: value
-            for key, value in send_kwargs.items()
-            if value is not None
+            key: value for key, value in send_kwargs.items() if value is not None
         }
         semaphore = self._host_semaphore(url)
         attempt = 0
@@ -389,9 +381,7 @@ class HttpClient:
                 token.raise_if_cancelled()
             try:
                 async with semaphore:
-                    response = await self._client.request(
-                        verb, url, **send_kwargs
-                    )
+                    response = await self._client.request(verb, url, **send_kwargs)
             except httpx.TransportError:
                 if not retry_allowed or attempt >= max_retries:
                     raise
@@ -404,9 +394,7 @@ class HttpClient:
                 and retry_allowed
                 and attempt < max_retries
             ):
-                retry_after = parse_retry_after(
-                    response.headers.get("retry-after")
-                )
+                retry_after = parse_retry_after(response.headers.get("retry-after"))
                 await response.aclose()
                 attempt += 1
                 await self._wait_before_retry(attempt, retry_after, token)
@@ -454,9 +442,7 @@ class HttpClient:
     ) -> None:
         self._client.cookies.set(name, value, domain=domain, path=path)
 
-    def set_cookies(
-        self, cookies: Mapping[str, str] | httpx.Cookies
-    ) -> None:
+    def set_cookies(self, cookies: Mapping[str, str] | httpx.Cookies) -> None:
         if isinstance(cookies, httpx.Cookies):
             for cookie in cookies.jar:
                 self._client.cookies.jar.set_cookie(copy.copy(cookie))
@@ -471,9 +457,7 @@ class HttpClient:
         """Load a Netscape ``cookies.txt`` file into the client cookie jar."""
 
         target = Path(path).expanduser()
-        records = parse_netscape_cookies(
-            target.read_text(encoding="utf-8")
-        )
+        records = parse_netscape_cookies(target.read_text(encoding="utf-8"))
         for record in records:
             self._client.cookies.set(
                 record.name,
@@ -503,12 +487,12 @@ class HttpClient:
 
 
 __all__ = [
-    "CookieRecord",
     "DEFAULT_USER_AGENT",
-    "HttpClient",
-    "HttpClientConfig",
     "IDEMPOTENT_METHODS",
     "RETRYABLE_STATUS_CODES",
+    "CookieRecord",
+    "HttpClient",
+    "HttpClientConfig",
     "parse_netscape_cookies",
     "parse_retry_after",
 ]

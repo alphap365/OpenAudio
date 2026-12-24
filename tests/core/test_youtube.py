@@ -37,16 +37,24 @@ def test_youtube_metadata_forwards_cookie_file(monkeypatch, tmp_path):
 
 
 def test_is_youtube_url_checks_the_host():
-    assert YouTubeExtractor.is_youtube_url("https://www.youtube.com/watch?v=abcdefghijk")
-    assert YouTubeExtractor.is_youtube_url("https://music.youtube.com/playlist?list=PL1")
+    assert YouTubeExtractor.is_youtube_url(
+        "https://www.youtube.com/watch?v=abcdefghijk"
+    )
+    assert YouTubeExtractor.is_youtube_url(
+        "https://music.youtube.com/playlist?list=PL1"
+    )
     assert YouTubeExtractor.is_youtube_url("youtu.be/abcdefghijk")
     assert not YouTubeExtractor.is_youtube_url("https://example.com/?next=youtube.com")
-    assert not YouTubeExtractor.is_youtube_url("https://notyoutube.com/watch?v=abcdefghijk")
+    assert not YouTubeExtractor.is_youtube_url(
+        "https://notyoutube.com/watch?v=abcdefghijk"
+    )
     assert not YouTubeExtractor.is_youtube_url("")
 
 
 def test_parse_video_id_supports_common_url_shapes():
-    assert YouTubeExtractor.parse_video_id("https://youtu.be/abcdefghijk") == "abcdefghijk"
+    assert (
+        YouTubeExtractor.parse_video_id("https://youtu.be/abcdefghijk") == "abcdefghijk"
+    )
     assert (
         YouTubeExtractor.parse_video_id("https://www.youtube.com/shorts/abcdefghijk")
         == "abcdefghijk"
@@ -57,7 +65,10 @@ def test_parse_video_id_supports_common_url_shapes():
         )
         == "abcdefghijk"
     )
-    assert YouTubeExtractor.parse_video_id("https://www.youtube.com/playlist?list=PL1") is None
+    assert (
+        YouTubeExtractor.parse_video_id("https://www.youtube.com/playlist?list=PL1")
+        is None
+    )
 
 
 def test_youtube_playlist_without_playable_entries_is_rejected(monkeypatch):
@@ -80,9 +91,7 @@ def test_youtube_playlist_without_playable_entries_is_rejected(monkeypatch):
     monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", FakeYDL)
 
     with pytest.raises(ValueError, match="No playable tracks"):
-        YouTubeExtractor.get_metadata(
-            "https://www.youtube.com/playlist?list=PL1"
-        )
+        YouTubeExtractor.get_metadata("https://www.youtube.com/playlist?list=PL1")
 
 
 def test_youtube_metadata_falls_back_to_release_and_upload_dates(monkeypatch):

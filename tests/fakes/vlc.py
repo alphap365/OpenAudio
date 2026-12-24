@@ -109,7 +109,7 @@ class FakeMediaPlayer:
 class FakeVLCInstance:
     def __init__(
         self,
-        vlc: "FakeVLC",
+        vlc: FakeVLC,
         args: tuple[Any, ...],
         *,
         duration_ms: int,
@@ -162,7 +162,7 @@ class FakeVLC:
         self.end_after_polls = end_after_polls
         self.instances: list[FakeVLCInstance] = []
 
-    def Instance(self, *args: Any) -> FakeVLCInstance:  # noqa: N802 - matches vlc API
+    def Instance(self, *args: Any) -> FakeVLCInstance:
         instance = FakeVLCInstance(
             self,
             args,

@@ -9,8 +9,8 @@ single-module layout) are re-exported here for compatibility.
 """
 
 from openaudio.core.config import CONFIG_FILE
-from openaudio.core.models import DownloadOptions, TrackMetadata
-from openaudio.core.pipeline import DownloadPipeline
+from openaudio.domain.models import DownloadOptions, TrackMetadata
+from openaudio.download.pipeline import DownloadPipeline
 
 from .app import OpenAudioApp, OpenAudioTUI, run_interactive_tui
 from .widgets import (

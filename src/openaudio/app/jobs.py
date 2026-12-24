@@ -51,9 +51,7 @@ class Job:
     finished_at: float | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     _owner: JobQueue | None = field(default=None, repr=False, compare=False)
-    _done_event: asyncio.Event | None = field(
-        default=None, repr=False, compare=False
-    )
+    _done_event: asyncio.Event | None = field(default=None, repr=False, compare=False)
     _done_flag: bool = field(default=False, repr=False, compare=False)
 
     @property
@@ -319,9 +317,7 @@ class JobQueue:
         job._mark_done()
         self._emit_job_event(job, message=str(job.error), error=job.error)
 
-    async def _wait_delay(
-        self, delay: float, token: CancellationToken
-    ) -> None:
+    async def _wait_delay(self, delay: float, token: CancellationToken) -> None:
         token.raise_if_cancelled()
         await token.wait_until_resumed()
         if delay <= 0:
@@ -383,9 +379,7 @@ class JobQueue:
                     job._mark_done()
                     self._emit_job_event(job, error=error, message=str(error))
                     return
-                can_retry = (
-                    job.attempts < job.max_attempts and _is_retryable(exc)
-                )
+                can_retry = job.attempts < job.max_attempts and _is_retryable(exc)
                 if not can_retry:
                     job.state = JobState.FAILED
                     job.error = exc
@@ -406,9 +400,7 @@ class JobQueue:
                     job.error = cancel_exc
                     job.finished_at = monotonic()
                     job._mark_done()
-                    self._emit_job_event(
-                        job, error=cancel_exc, message=str(cancel_exc)
-                    )
+                    self._emit_job_event(job, error=cancel_exc, message=str(cancel_exc))
                     return
             else:
                 job.result = result
@@ -434,11 +426,7 @@ class JobQueue:
             finally:
                 self._active -= 1
                 self._queue.task_done()
-                if (
-                    self._queue.empty()
-                    and self._active == 0
-                    and not self._unstarted
-                ):
+                if self._queue.empty() and self._active == 0 and not self._unstarted:
                     self._idle.set()
 
     async def join(self) -> None:
@@ -446,8 +434,10 @@ class JobQueue:
 
         self._ensure_started()
         assert self._idle is not None
-        if self._unstarted or self._active or (
-            self._queue is not None and not self._queue.empty()
+        if (
+            self._unstarted
+            or self._active
+            or (self._queue is not None and not self._queue.empty())
         ):
             self._idle.clear()
         await self._idle.wait()

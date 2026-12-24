@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from importlib import import_module
 import sys as _sys
+from importlib import import_module
 from types import ModuleType as _ModuleType
 from typing import Any
 
-__version__ = "1.1.8"
+__version__ = "1.1.9"
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     "check_internet_connection": (

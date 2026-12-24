@@ -8,10 +8,7 @@ def test_legacy_paths_respect_xdg_config_home(monkeypatch, tmp_path):
 
     assert paths.legacy_config_dir() == tmp_path / "openaudio"
     assert paths.legacy_config_file() == tmp_path / "openaudio" / "config.json"
-    assert (
-        paths.legacy_config_toml_file()
-        == tmp_path / "openaudio" / "config.toml"
-    )
+    assert paths.legacy_config_toml_file() == tmp_path / "openaudio" / "config.toml"
 
 
 def test_env_path_overrides_select_storage_locations(monkeypatch, tmp_path):
@@ -27,9 +24,7 @@ def test_env_path_overrides_select_storage_locations(monkeypatch, tmp_path):
     assert paths.data_dir() == tmp_path / "data"
     assert paths.cache_dir() == tmp_path / "cache"
     assert paths.log_dir() == tmp_path / "logs"
-    assert (
-        paths.library_database_file() == tmp_path / "data" / "library.sqlite3"
-    )
+    assert paths.library_database_file() == tmp_path / "data" / "library.sqlite3"
 
 
 def test_config_file_override_derives_json_and_toml_paths(monkeypatch, tmp_path):

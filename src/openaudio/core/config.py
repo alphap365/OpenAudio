@@ -10,7 +10,7 @@ from typing import Any
 
 from openaudio.config import paths, schema
 from openaudio.config.migrate import backup_path, read_raw_config
-from openaudio.core.models import DownloadOptions
+from openaudio.domain.models import DownloadOptions
 from openaudio.utils.system import get_default_music_dir
 
 ENV_PREFIX = schema.ENV_PREFIX
@@ -96,10 +96,7 @@ def load_config() -> dict[str, Any]:
         # A corrupt/truncated config must not silently lose user settings:
         # fall back to the last good backup written by save_config().
         data = read_raw_config(backup_path(active_file))
-    if data is None:
-        base = dict(DEFAULT_CONFIG)
-    else:
-        base = schema.normalize_config(data)
+    base = dict(DEFAULT_CONFIG) if data is None else schema.normalize_config(data)
     return _apply_env_overrides(base)
 
 
@@ -120,9 +117,7 @@ def save_config(config: dict[str, Any]) -> Path | None:
     active_file = _active_config_path()
     serialized, target_format = _serialized_config(config, active_file)
     fallback_payload = (
-        json.dumps(config, indent=2)
-        if target_format != "json"
-        else serialized
+        json.dumps(config, indent=2) if target_format != "json" else serialized
     )
     tmp_path = active_file.with_name(active_file.name + ".tmp")
     try:
@@ -135,7 +130,7 @@ def save_config(config: dict[str, Any]) -> Path | None:
             except OSError:
                 pass
         tmp_path.write_text(serialized, encoding="utf-8", newline="\n")
-        os.replace(tmp_path, active_file)
+        tmp_path.replace(active_file)
         return active_file
     except OSError:
         try:
@@ -203,4 +198,5 @@ def get_download_options(overrides: dict[str, Any] | None = None) -> DownloadOpt
         cookie_file=_optional_path(cfg.get("cookie_file")),
         archive_file=_optional_path(cfg.get("archive_file")),
         save_m3u=flag("save_m3u"),
+        prefetch_candidates=True,
     )
