@@ -14,17 +14,21 @@ workstream references the modules that exist today and defines an exit criterion
 so the work can be tracked without ambiguity.
 
 The plan is **executed incrementally from `1.1.7` onward**, not held back for a
-separate major release:
+separate major release. The release train is
+**`1.1.7` → `1.1.8` → `1.1.9` → `1.2.0` → `2.0.0`** (with `1.2.x` maintenance
+patches after the final 1.x feature release):
 
 | Release | Role |
 | --- | --- |
-| **1.1.7** | First execution release. Phase 0 and Phase 1 land here as additive, fully backward-compatible foundations. |
-| **1.2.0** | Final feature release of the 1.x series (expected). Phases 2–4 land here: new architecture becomes the default internally, speed targets, library/config migrations, new CLI features, and advanced features — all while 1.x compatibility shims remain. |
-| **2.0.0** | Breaking cutover. Phase 5 removes deprecated shims, flips defaults and dependency layout, raises the Python floor, and finalizes the public/plugin APIs. |
+| **1.1.7** | First execution release, additive. Phase 0 guardrails plus the first half of Phase 1: benchmarks/ADRs/test harness, report-only modern checks, lazy imports, config schema with TOML opt-in, error taxonomy, logging. |
+| **1.1.8** | Additive patch, second half of Phase 1: new package skeleton (`domain`, `config`, `infrastructure`, `providers/base`, `app`), provider protocols, `httpx` client + cache, cancellation token/JobQueue primitives, `openaudio.api`, `core.*` shims, legacy reads intact. |
+| **1.1.9** | Additive patch, Phase 2: core extraction into the new layout, async network + bounded parallel resolution, disk/artwork/stream caches, candidate prefetch, library repository + WAL/FTS5/incremental scan; migration code ships opt-in with backups; speed targets met. |
+| **1.2.0** | Final feature release of the 1.x series (expected). Phases 3–4: app service + typed events, TUI controllers/screens, CLI subcommands + `--json`, dependency consolidation, advanced Must-haves; config/DB/path migrations become canonical (backed up); shims warn. |
+| **2.0.0** | Breaking cutover. Phase 5 removes deprecated shims, sets Python ≥3.11, flips the extras layout and TOML-only/platform paths, finalizes the plugin API, and ships deferred Should-haves. |
 
 > **Status:** planning is complete; execution starts with `1.1.7`. The version
-> stays at `1.1.6` until the first Phase 0/1 work is merged. Work lands on
-> `main` in short-lived branches; see
+> stays at `1.1.6` until the first Phase 0 work is merged. Work lands on `main`
+> in short-lived branches; see
 > [Release and branching strategy](#release-and-branching-strategy).
 
 ## Contents
@@ -196,7 +200,7 @@ enforced with an import-linter style test so the architecture does not rot.
   entry points under the `openaudio.providers` group, loaded only on explicit
   opt-in in 1.2.0 until the plugin API is finalized in 2.0.0).
 - Keep `openaudio.core.*` modules as thin re-export shims through 1.x (silent
-  in 1.1.7, emitting `DeprecationWarning` from 1.2.0); remove them in `2.0.0`
+  in 1.1.x, emitting `DeprecationWarning` from 1.2.0); remove them in `2.0.0`
   (see [Compatibility](#compatibility-and-migration)).
 - Document `openaudio.api` (models, service, provider base classes) as the only
   supported Python surface; root-level helpers are legacy aliases.
@@ -349,7 +353,7 @@ starts. No micro-optimization lands without a before/after benchmark.
 ### C1. Python and language baseline
 
 - Raise `requires-python` to `>=3.11` **in 2.0.0** (3.10 reaches end-of-life in
-  October 2026); 1.1.7 and 1.2.0 keep Python 3.10 support. Test 3.11–3.14 in CI
+  October 2026); 1.1.7–1.2.0 keep Python 3.10 support. Test 3.11–3.14 in CI
   from 1.1.7 onward, with a 3.10 compatibility job until 2.0.0. Revisit 3.12 as
   the floor in 2.1 when 3.11 approaches EOL.
 - Adopt modern typing everywhere: `X | None`, `list[...]`, `dict[...]`,
@@ -436,7 +440,7 @@ starts. No micro-optimization lands without a before/after benchmark.
 
 ## Workstream D — advanced
 
-Prioritized so 1.1.7/1.2.0 ship the structural/speed foundation first; items
+Prioritized so 1.1.7–1.1.9 ship the structural/speed foundation first; items
 marked **2.x** are stretch goals that move to 2.0 or a later 2.x release if
 Phases 1–3 run long.
 
@@ -500,21 +504,22 @@ Phases 1–3 run long.
 
 ## Compatibility and migration
 
-The plan rolls out over three releases, so every surface has a defined state in
-each one. **1.1.7 is purely additive** (no removal, no forced migration);
-**1.2.0 may migrate stored data** (one-way, backed up) while keeping old command
-forms and imports working through shims; **2.0.0 removes the shims and flips the
-breaking defaults.**
+The plan rolls out over five releases (`1.1.7 → 1.1.8 → 1.1.9 → 1.2.0 → 2.0.0`),
+so every surface has a defined state in each one. **1.1.7–1.1.9 are additive
+patch releases** — no removals, no forced migration (1.1.9 ships migration code
+opt-in only), Python 3.10 still supported. **1.2.0 may migrate stored data**
+(one-way, backed up) while keeping old command forms and imports working through
+shims; **2.0.0 removes the shims and flips the breaking defaults.**
 
-| Surface | 1.1.6 (today) | 1.1.7 | 1.2.0 (final 1.x feature release) | 2.0.0 |
+| Surface | 1.1.6 (today) | 1.1.7–1.1.9 (additive patches) | 1.2.0 (final 1.x feature release) | 2.0.0 |
 | --- | --- | --- | --- | --- |
-| CLI positional/flag usage | Supported | Unchanged | Unchanged; subcommands, `--json`, quiet, exit codes added | New forms canonical; deprecated aliases warn then follow removal policy |
+| CLI positional/flag usage | Supported | Unchanged (internals move behind shims) | Unchanged; subcommands, `--json`, quiet, exit codes added | New forms canonical; deprecated aliases warn then follow removal policy |
 | Reserved words (`setup`, `update`, ...) | Launcher guidance | Unchanged | Unchanged | Unchanged |
-| Config file | JSON in config dir | JSON remains canonical/read/written; TOML supported opt-in (no forced switch) | TOML canonical; JSON auto-migrated once with backup; `openaudio config migrate`; JSON still readable with warning | TOML only; legacy JSON import dropped after 2.0 |
-| Env vars | None | `OPENAUDIO_*` overrides added; CLI > env > file > defaults | Same | Same |
-| Library DB | SQLite (current schema) | Current schema read; v2 migration code ships but runs only with backup/opt-in | Transactional migration to v2 schema; backup before migrate; WAL + FTS5; downgrade not supported after writes | v2 schema only; v1 migration still supported for upgrader fixtures |
-| Archive file | Text file | Text file still canonical; SQLite store available read-only/dual | Imported to SQLite store; `--archive path.txt` accepted (read legacy, write new store) | SQLite store canonical; legacy text import retained for upgrades |
-| Python imports | `openaudio.*` incl. `openaudio.core.*` | New `openaudio.api` added; `core.*` shims kept silently | `openaudio.api` canonical; `core.*` shims emit `DeprecationWarning`; root helpers remain aliases | `core.*` shims removed; `openaudio.api` + documented root aliases only |
+| Config file | JSON in config dir | JSON remains canonical/read/written; TOML supported opt-in from 1.1.7 (no forced switch) | TOML canonical; JSON auto-migrated once with backup; `openaudio config migrate`; JSON still readable with warning | TOML only; legacy JSON import dropped after 2.0 |
+| Env vars | None | `OPENAUDIO_*` overrides added in 1.1.7; CLI > env > file > defaults | Same | Same |
+| Library DB | SQLite (current schema) | Current schema canonical; v2 schema + migration code ships in 1.1.9 but runs only with backup/opt-in | Transactional migration to v2 schema; backup before migrate; WAL + FTS5; downgrade not supported after writes | v2 schema only; v1 migration still supported for upgrader fixtures |
+| Archive file | Text file | Text file canonical; SQLite store/import available opt-in in 1.1.9 | Imported to SQLite store; `--archive path.txt` accepted (read legacy, write new store) | SQLite store canonical; legacy text import retained for upgrades |
+| Python imports | `openaudio.*` incl. `openaudio.core.*` | 1.1.8 adds `openaudio.api`; `core.*` shims kept silent through 1.1.x | `openaudio.api` canonical; `core.*` shims emit `DeprecationWarning`; root helpers remain aliases | `core.*` shims removed; `openaudio.api` + documented root aliases only |
 | Python version | ≥ 3.10 | ≥ 3.10 | ≥ 3.10 | ≥ 3.11 (breaking; documented) |
 | Extras/install | Single install | Single install | Single install (dependency consolidation only) | Core + optional `[tui]`, `[stream]`; launcher installs `[all]` so default UX is unchanged |
 | Library DB location | Current path | Legacy path honored | Migrated to platform data dir (copy + backup; legacy path read if new one absent) | Platform data dir only |
@@ -536,20 +541,24 @@ can parallelize Workstream C tooling/CI and D features after Phase 1.
 | Phase | Release | Duration (est.) | Scope | Exit criteria |
 | --- | --- | --- | --- | --- |
 | **0 — Baseline & guardrails** | 1.1.7 | 2 weeks | Record 1.1.6 performance baselines and benchmarks; coverage baseline; add ADRs and plugin/architecture stubs; create fake provider/downloader/VLC test harness; add `ruff format`, broader lint, strict-ty plan in report-only mode; write migration fixtures (config + library DB) | Benchmarks run and numbers recorded; CI green with report-only strict checks; architecture decision ADRs merged; v1 parity behavior captured in tests |
-| **1 — Foundations** | 1.1.7 | 3–4 weeks | New package skeleton (`domain`, `config`, `infrastructure`, `providers/base`, `app`) added alongside existing modules; config schema + TOML read/write + platformdirs with legacy read; error taxonomy; logging; `httpx` client + cache; cancellation token + job queue primitives; compatibility shims for all old imports | All existing tests pass unmodified in behavior; `openaudio --help/--version` lazy-import fast; 1.1.6 config/library fixtures read and round-trip without forcing 1.2 migration; no UI imports at package import; 1.1.7 published with 3.10 still supported |
-| **2 — Core split, speed, library v2** | 1.2.0 | 4–6 weeks | Move/refactor pipeline, downloader, tagger, lyrics, sequencer, archive, m3u into `download/`; provider adapters extracted; async network + bounded parallel detail fetches; disk cache + artwork cache; candidate prefetch; library repository + transactional migrations + WAL + FTS5 + incremental scan; stream URL cache; TOML/DB/platform-path migrations (backed up); startup fixes | Feature-parity test suite green; benchmarks meet or approach targets (startup ≤150 ms, 50-track resolve ≥40% faster, no-change 10k rescan ≤2 s); library/config migration tests pass; coverage gate enforced; migrations are one-way and backed up with downgrade guidance |
-| **3 — App layer, UI/CLI refactor, modern tooling** | 1.2.0 | 4–5 weeks | `AudioAppService` + typed events + JobQueue across CLI/mobile/TUI; split TUI mixins into controllers/screens and `cli/` subcommands; `--json`, quiet, exit codes; dependency consolidation (one Spotify stack, `httpx`, Pydantic); cross-platform CI, audit; docs/ADR updates. Extras/dependency-extra layout is staged for 2.0.0 only | TUI controller tests pass without full app where possible; CLI compatibility suite green; Windows/macOS CI green; wheel/sdist smoke; no TUI event dispatch p95 >16 ms; launcher install tests pass; 1.x config/import shims warn but work |
+| **1 — Foundations** | 1.1.7–1.1.8 | 3–4 weeks | **1.1.7:** lazy imports/startup cleanup, error taxonomy, logging, config schema + TOML opt-in + platformdirs with legacy read. **1.1.8:** new package skeleton (`domain`, `config`, `infrastructure`, `providers/base`, `app`) added alongside existing modules; provider protocols; `httpx` client + cache; cancellation token + job queue primitives; compatibility shims for all old imports | All existing tests pass unmodified in behavior; `openaudio --help/--version` lazy-import fast from 1.1.7; 1.1.6 config/library fixtures read and round-trip without forcing migration through 1.1.8; no UI imports at package import; both releases published with 3.10 still supported and additive |
+| **2 — Core split, speed, library v2** | 1.1.9 | 4–6 weeks | Move/refactor pipeline, downloader, tagger, lyrics, sequencer, archive, m3u into `download/`; provider adapters extracted; async network + bounded parallel detail fetches; disk cache + artwork cache; candidate prefetch; library repository + transactional migrations + WAL + FTS5 + incremental scan; stream URL cache; TOML/DB/platform-path migration code (opt-in, backed up; canonical switch deferred to 1.2.0); startup fixes | Feature-parity test suite green; benchmarks meet or approach targets (startup ≤150 ms, 50-track resolve ≥40% faster, no-change 10k rescan ≤2 s); migration tests pass with opt-in/backup and no forced switch; coverage/lint/format gates enforced; 1.1.9 published additively |
+| **3 — App layer, UI/CLI refactor, modern tooling** | 1.2.0 | 4–5 weeks | `AudioAppService` + typed events + JobQueue across CLI/mobile/TUI; split TUI mixins into controllers/screens and `cli/` subcommands; `--json`, quiet, exit codes; dependency consolidation (one Spotify stack, `httpx`, Pydantic); config/DB/platform-path migrations become canonical with backups and old-read warnings; cross-platform CI, audit; docs/ADR updates. Extras/dependency-extra layout is staged for 2.0.0 only | TUI controller tests pass without full app where possible; CLI compatibility suite green; Windows/macOS CI green; wheel/sdist smoke; no TUI event dispatch p95 >16 ms; launcher install tests pass; 1.x config/import shims warn but work; canonical migration rules verified |
 | **4 — Advanced features** | 1.2.0 | 4–6 weeks | Must-haves (all non-breaking): doctor cache observability, playlist sync, persistent job queue, smart matching extraction, library ratings/history/smart playlists, provider plugin API (experimental/opt-in), ReplayGain option, lyrics/source backend seam. Should-haves deferred if schedule slips: gapless/crossfade/equalizer, desktop media integration, fingerprint verification, extra lyrics backends | Each 1.2.0 feature has contract/unit tests and docs; plugin API example provider works opt-in; cancellation/resume covered; no regressions in parity suite; no new hard dependency on optional extras |
 | **5 — Hardening, 2.0 cutover, GA** | 2.0.0 | 3 weeks | Finalize 1.2.0 first as final 1.x feature release; then on `main`: remove `core.*` shims, raise Python floor to ≥3.11, switch to TOML-only/platform paths, introduce extras (`core` + `[tui]`/`[stream]`, launcher `[all]`), finalize plugin API and any deferred Should-haves; `2.0.0a1` → `b1` → `rc1`; migration rehearsals from both 1.1.6 and 1.2.0; performance regression comparison; security audit; release notes + upgrade guide; publish via PyPI trusted publishing and npm `next` then `latest` | 1.2.0 shipped and tagged as final 1.x feature release (with `v1` maintenance branch cut); beta feedback triaged; all gates below green; upgrade guide published for 1.1.x → 1.2.0 and 1.2.0 → 2.0.0; rollback instructions verified; `2.0.0` tagged and both registries published |
 
-Total: roughly 5–6 months of solo effort, delivered as **1.1.7 → 1.2.0 → 2.0.0**.
-The 1.x segment (Phases 0–4) is the larger share of user-visible value; 2.0.0 is
-a deliberately small, well-rehearsed breaking cutover. If Phases 1–3 run long,
-move Phase 4 Should-haves (and optionally Must-haves that require a breaking
-surface) to a 2.x release rather than delaying 1.2.0 indefinitely or cutting a
-quality gate.
+Total: roughly 5–6 months of solo effort, delivered as
+**`1.1.7 → 1.1.8 → 1.1.9 → 1.2.0 → 2.0.0`**. The 1.x segment (Phases 0–4) is
+the larger share of user-visible value; 2.0.0 is a deliberately small,
+well-rehearsed breaking cutover. Patch releases `1.1.8` and `1.1.9` exist so the
+work ships in reviewable stages instead of one large jump (consistent with the
+repo's recent feature-rich 1.1.x releases). Each 1.1.x release must stand on its
+own; if a stage runs long, delay that release instead of merging unfinished work
+into the next one, and move Phase 4 Should-haves (and optionally Must-haves that
+require a breaking surface) to a 2.x release rather than delaying 1.2.0
+indefinitely or cutting a quality gate.
 
-### Phase 1 first tasks (ready to pick up for 1.1.7)
+### Phase 0/1 first tasks (ready to pick up for 1.1.7)
 
 1. Create `docs/developer/adr/0001-layered-architecture.md` and
    `0002-async-io-and-job-queue.md`; commit them with this roadmap.
@@ -564,11 +573,13 @@ quality gate.
 
 ## Quality gates and metrics
 
-A release candidate is blocked unless all applicable gates are true. For
-**1.1.7**, the gate is the full test suite (including Python 3.10) plus "no
-behavioral regressions"; formatter, broader lint, coverage, and strict `ty`
-checks run in report-only mode and become blocking for **1.2.0**. The full
-checklist below applies to the 1.2.0 and 2.0.0 release candidates:
+A release is blocked unless all applicable gates are true. For **1.1.7, 1.1.8,
+and 1.1.9**, the gate is the full test suite (including Python 3.10), the
+compatibility suite, and "no behavioral regressions". Formatter, broader lint,
+and coverage checks run in report-only mode in 1.1.7–1.1.8 and become blocking
+from **1.1.9**; strict `ty` becomes blocking for **1.2.0**. The full checklist
+below applies to the 1.2.0 and 2.0.0 release candidates (with applicable items
+applied to 1.1.9):
 
 - [ ] Full test suite green on Linux, Windows, macOS; Python 3.11–3.14 in CI,
       plus a Python 3.10 compatibility job through 1.2.0; launcher tests green
@@ -599,19 +610,27 @@ a later release rather than skipping a gate.
 
 ## Release and branching strategy
 
-- **Ship incrementally on `main` in the existing 1.x line**: `1.1.7` → `1.2.0`
-  → `2.0.0`. No long-lived `v2` branch; use short-lived feature branches and
-  keep `main` shippable after every merge. Refactors that cannot land
-  compatibly in 1.1.7 are staged in 1.2.0 behind the shims.
-- **1.1.7** is the first plan release and must remain fully additive: no forced
-  config/library migration, no removed imports or flags, Python 3.10 still
-  supported. It establishes the new package skeleton, config/cache plumbing,
-  lazy imports, and test/benchmark guardrails.
+- **Ship incrementally on `main` in the existing 1.x line**: `1.1.7` → `1.1.8`
+  → `1.1.9` → `1.2.0` → `2.0.0`. No long-lived `v2` branch; use short-lived
+  feature branches and keep `main` shippable after every merge. Each release
+  must be independently usable and remain additive through 1.1.9.
+- **1.1.7** is the first plan release: Phase 0 guardrails plus the first half of
+  Phase 1 (benchmarks, ADRs, test harness, report-only modern checks, lazy
+  imports, config schema/TOML opt-in, error taxonomy/logging). No forced
+  config/library migration, no removed imports or flags, Python 3.10 supported.
+- **1.1.8** completes Phase 1: package skeleton, provider protocols, `httpx`
+  client + cache, cancellation/JobQueue primitives, `openaudio.api`, and silent
+  `core.*` shims. Still additive; legacy config/DB/files remain canonical.
+- **1.1.9** completes Phase 2: core extraction, speed targets, cache/prefetch,
+  library v2, and opt-in/backed-up migration code. Still additive and 3.10
+  compatible; no forced data migration. Coverage/lint/format gates turn blocking.
 - **1.2.0** is the final feature release of the 1.x series (expected). It
-  completes Phases 2–4 non-breaking work: new architecture internally with
-  compatibility shims, speed targets, one-way backed-up migrations, subcommands
-  and `--json`, advanced features. Ship a `1.2.0rcN` if scope warrants; mark it
-  clearly as the final 1.x feature line and document how to stay on 1.2.x.
+  completes Phases 3–4 non-breaking work: app service/typed events, TUI
+  controllers, CLI subcommands + `--json`, dependency consolidation, advanced
+  features, canonical backed-up migrations (config/TOML, DB v2, platform paths),
+  and deprecation warnings through the shims. Ship a `1.2.0rcN` if scope
+  warrants; mark it clearly as the final 1.x feature line and document how to
+  stay on 1.2.x.
 - After `1.2.0` ships, cut a `v1` maintenance branch for critical/security fixes
   (`1.2.x` patches) for at least 6 months after 2.0 GA; no new features on 1.x.
 - **2.0.0** is the breaking cutover built on top of 1.2.0's code: remove
@@ -626,8 +645,8 @@ a later release rather than skipping a gate.
   extras.
 - Release notes follow the existing Keep a Changelog sections in
   `docs/CHANGELOG.md`, with separate **Upgrade notes (1.1.x → 1.2.0)** and
-  **Upgrade notes (1.2.0 → 2.0.0)** blocks. Update `bump.py` runs as
-  `1.1.6 → 1.1.7 → 1.2.0 → 2.0.0`.
+  **Upgrade notes (1.2.0 → 2.0.0)** blocks. `bump.py` runs as
+  `1.1.6 → 1.1.7 → 1.1.8 → 1.1.9 → 1.2.0 → 2.0.0`.
 - Yank 2.0.0 only for data-loss or security regressions, with a fixed patch
   sequence and migration guidance; users can pin `1.2.x` maintenance releases
   in the meantime.
@@ -640,7 +659,7 @@ a later release rather than skipping a gate.
 | Async refactor causes subtle cancellation/threading bugs | Hangs, corrupted outputs, UI freezes | Incremental migration behind adapters; fake-boundary tests; cancellation matrix tests; keep blocking yt-dlp/FFmpeg calls off the event loop in worker threads; benchmark event-loop latency |
 | Config/library migration data loss | Trust damage | Backup-before-migrate, idempotent migrations, fixture-based migration tests, dry-run diagnostics, 1.2.0 keeps JSON/legacy reads, 2.0 keeps v1 migration paths for upgraders |
 | Scope creep from advanced features delays 1.2.0 or rushes 2.0 | Slip or rushed quality | Must/Should split; Phase 3 review decides what lands in 1.2.0 vs 2.x; gates are non-negotiable; advanced work only after core parity |
-| Breaking changes sneak into 1.x while the new architecture is adopted | Users broken before 2.0 | Explicit release-mode rule (1.1.7 additive, 1.2.0 shimmed migration, 2.0.0 breaking); compatibility suite runs per release; 2.0.0's breaking surface kept small and listed in the upgrade guide |
+| Breaking changes sneak into 1.x while the new architecture is adopted | Users broken before 2.0 | Explicit release-mode rule (1.1.7–1.1.9 additive, 1.2.0 shimmed migration, 2.0.0 breaking); compatibility suite runs per release; 2.0.0's breaking surface kept small and listed in the upgrade guide |
 | Dependency changes (extras, httpx, one Spotify stack, Pydantic) break installs | Support load | Extras layout deferred to 2.0.0; launcher installs `[all]`; test wheel install on all OSes and clean uv/pip environments; document extras; keep graceful errors when optional modules are missing |
 | Windows/macOS-specific VLC/path/DB issues | Platform regressions | Add OS matrix early (Phase 0–1); platform-specific tests for paths/config; manual QA checklist on each OS before GA |
 | Solo-maintainer bandwidth | Burnout/project stalls | Phase-sized deliverables; report-only gates first; reuse existing strengths (already-good test suite, docs system, launcher); defer non-essential polish |
@@ -651,7 +670,7 @@ These choices are small enough to decide in a short design review and are
 recorded as ADRs in Phase 0:
 
 1. **Python floor:** recommend `>=3.11` starting in **2.0.0** (drop 3.10, EOL
-   2026-10); 1.1.7 and 1.2.0 keep 3.10 support. Alternative: raise the floor in
+   2026-10); 1.1.7–1.2.0 keep 3.10 support. Alternative: raise the floor in
    1.2.0 (breaking minor) or pick 3.12 if dropping 3.11 support is acceptable.
 2. **Validation library:** recommend Pydantic v2 for config/provider payloads
    versus adding no new dependencies and hand-rolling validators.
